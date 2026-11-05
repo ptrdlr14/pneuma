@@ -1,10 +1,9 @@
 # 运行与接入
 
-[返回 README](../README.md) · [协议与支持范围](protocol.md) · [ALOHA 评测](benchmarks.md)
+[返回 README](../README.md) · [协议与支持范围](protocol.md) · [策略状态](policies.md)
 
-以下命令均在仓库根目录执行。工具链与常用命令也提供 mise 任务：
-`mise install` 装好 Rust 与 uv，`mise tasks ls` 列出全部任务，
-`mise run build` / `mise run test` / `mise run check` 对应下方的构建与检查命令。
+以下命令均在仓库根目录执行。Rust 工具链须满足 `Cargo.toml` 的 MSRV；
+构建与检查直接使用 `cargo build`、`cargo test`、`cargo clippy`。
 
 ## 启动服务
 
@@ -22,34 +21,30 @@ cargo run -- --help
 cargo run -- serve --config=examples/so101.toml \
   --action-fps=50 \
   --listen=tcp/127.0.0.1:7555
-
-# ACT：先转换本地 LeRobot checkpoint；metal 为 Apple GPU，flex 为纯 Rust CPU。
-cargo run --release -- convert --from=lerobot --to=pneuma \
-  --input=/absolute/path/to/lerobot-checkpoint --output=outputs/act-native
-cargo run --release -- serve --config=examples/aloha_sim.toml \
-  --checkpoint=outputs/act-native \
-  --device=metal \
-  --action-steps=50
 ```
+
+本分支正在重做 Serve，模型策略尚不能启动。ACT、SmolVLA、π₀.₅ 的配置模板保留在
+`examples/`，但 `model.policy` 选择这些值会返回启动错误。原生格式转换与
+LeRobot ↔ Pneuma 互操作在 `native-format-convert` 分支维护。
 
 ## 配置与命令行
 
 `model`、`execution`、`zenoh` 字段分组及 `features`、`action_feature` 命名与 LeRobot 对齐。
-Pneuma 扩展 `model.policy=zero|act|smolvla|pi05`；`model.repo_or_path` 当前只接受本地 checkpoint，
+Pneuma 扩展 `model.policy=zero|act|smolvla|pi05`；当前只有 `zero` 可启动，
+其余取值会明确报错。`model.repo_or_path` 将改为直接指向 LeRobot checkpoint 目录。
 `model.device=auto|flex|metal|cuda|cuda:N` 对应 Burn 后端，三个后端始终编译进二进制。
 `auto` 按 CUDA → Metal → … 顺序挑选，也接受 `BURN_DEVICE` 环境变量。
 `cuda` 由后端自选卡号，`cuda:N` 指定第 N 号卡（同 PyTorch 写法，例如 `cuda:0`）。
 卡号越界不会静默回退到 CPU：CubeCL 在首次使用该设备时报错。
 无 CUDA 运行时的机器上，`auto` 会选到其它已编译后端。
-ACT 与 SmolVLA 的预测步数与默认执行步数来自 checkpoint，`execution.n_action_steps` 可覆盖执行步数；
-π₀.₅ 同样从 `chunk_size` 与 `n_action_steps` 读取预测和执行步数。
+ACT 与 SmolVLA 的预测步数与默认执行步数将来自 LeRobot checkpoint 的
+`chunk_size` 与 `n_action_steps`，`execution.n_action_steps` 可覆盖执行步数；
+π₀.₅ 采用同一规则。这些加载路径在 Serve 重做完成前不可用。
 zero 要求显式声明 `execution.prediction_steps`。`execution.warmup_calls` 默认为 2。
 [so101.toml](../examples/so101.toml) 为 zero 零动作协议冒烟，
-[aloha_sim.toml](../examples/aloha_sim.toml) 为 14 维 ACT 仿真合约。
-[smolvla_libero.toml](../examples/smolvla_libero.toml) 为 SmolVLA 合约模板，
-导入时通过 `convert --vlm-path` 指定本地 VLM 资源，转换后资源归原生 checkpoint 所有。
-[pi05_libero.toml](../examples/pi05_libero.toml) 为 π₀.₅ 合约模板，`--vlm-path` 指向 PaliGemma
-分词器目录；权重缺归一化统计时转换会明确失败。准备要求见 [π₀.₅ 指南](pi05.md)。
+[aloha_sim.toml](../examples/aloha_sim.toml) 为 14 维 ACT 仿真合约模板，
+[smolvla_libero.toml](../examples/smolvla_libero.toml) 与
+[pi05_libero.toml](../examples/pi05_libero.toml) 为对应策略的合约模板。
 路径相对进程工作目录解析，含空格的路径应给整个 CLI 参数加 shell 引号。
 
 `zenoh.config_file` 可指定 JSON5 安全配置底座（TLS、证书、ACL），

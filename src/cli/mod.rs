@@ -1,18 +1,16 @@
 //! 命令行入口：常见启动参数直接覆盖 TOML 部署配置。
 
-mod convert;
 mod serve;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::policy::PolicyKind;
 
-pub use convert::ConvertArgs;
 pub use serve::ServeArgs;
 
-/// 原生策略服务与 LeRobot checkpoint 双向转换。
+/// 策略推理服务。
 #[derive(Debug, Parser)]
-#[command(name = "pneuma", version, about = "Burn 策略运行时与 checkpoint 转换")]
+#[command(name = "pneuma", version, about = "Burn 策略运行时")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -20,10 +18,8 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// 启动原生 bpk checkpoint 服务
+    /// 启动策略推理服务
     Serve(ServeArgs),
-    /// 转换 LeRobot 与 Pneuma checkpoint
-    Convert(ConvertArgs),
 }
 
 impl ValueEnum for PolicyKind {

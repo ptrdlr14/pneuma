@@ -8,77 +8,51 @@ use burn::prelude::Device;
 use crate::{
     config::ServerConfig,
     inference::PolicyRunner,
-    policy::{self, Policy, PolicyKind, zero::ZeroActionPolicy},
+    policy::{PolicyKind, zero::ZeroActionPolicy},
     processor::{Batch, DType, Data, Field, Layout, Pipeline, Schema},
     protocol::Capabilities,
 };
 
-/// 模型、输入输出 pipeline、设备及两个 horizon 的装载产物。
-type Loaded = (Box<dyn Policy>, Pipeline, Pipeline, Device, u64, u64);
-
+/// 在服务启动时绑定策略、pipeline 与执行合约。
+///
+/// 当前分支只保留 zero 冒烟路径。模型策略正在改为直接加载 LeRobot checkpoint。
 pub fn build(cfg: &ServerConfig) -> Result<(Arc<PolicyRunner>, Capabilities)> {
-    let loaded = match cfg.model.policy {
-        PolicyKind::Zero => None,
-        PolicyKind::Act | PolicyKind::Smolvla | PolicyKind::Pi05 | PolicyKind::Cosmos3Edge => {
-            if matches!(cfg.model.policy, PolicyKind::Act) {
-                policy::act::validate_contract(&cfg.features, &cfg.action_feature)?;
-            }
-            ensure!(
-                cfg.model.repo_or_path.join("manifest.json").is_file(),
-                "serve requires a native bpk checkpoint; run pneuma convert --from lerobot --to pneuma first"
-            );
-            Some(load_checkpoint(cfg)?)
-        }
-    };
-    let (policy, pre, post, device, prediction, default_steps): Loaded = if let Some(loaded) =
-        loaded
-    {
-        loaded
-    } else {
-        match cfg.model.policy {
-            PolicyKind::Zero => {
-                let prediction = cfg
-                    .execution
-                    .prediction_steps
-                    .ok_or_else(|| anyhow::anyhow!("zero requires execution.prediction_steps"))?;
-                let steps = usize::try_from(prediction)?;
-                let dim = usize::try_from(cfg.action_feature.shape[0])?;
-                ensure!(
-                    steps > 0
-                        && steps
-                            .checked_mul(dim)
-                            .and_then(|n| n.checked_mul(4))
-                            .is_some(),
-                    "action size exceeds capacity"
-                );
-                let device = Device::flex();
-                let output = Schema::from([(
-                    "action".into(),
-                    Field {
-                        shape: vec![Some(1), Some(steps), Some(dim)],
-                        dtype: DType::F32,
-                        layout: Layout::Flat,
-                        optional: false,
-                    },
-                )]);
-                (
-                    Box::new(ZeroActionPolicy {
-                        steps,
-                        dim,
-                        device: device.clone(),
-                    }),
-                    Pipeline::new(input_schema(cfg)?, vec![])?,
-                    Pipeline::new(output, vec![])?,
-                    device,
-                    prediction,
-                    prediction,
-                )
-            }
-            PolicyKind::Act | PolicyKind::Smolvla | PolicyKind::Pi05 | PolicyKind::Cosmos3Edge => {
-                unreachable!("model checkpoint loaded above")
-            }
-        }
-    };
+    ensure!(
+        matches!(cfg.model.policy, PolicyKind::Zero),
+        "model serving is not implemented on this branch; loading LeRobot checkpoints is being rebuilt"
+    );
+    let prediction = cfg
+        .execution
+        .prediction_steps
+        .ok_or_else(|| anyhow::anyhow!("zero requires execution.prediction_steps"))?;
+    let steps = usize::try_from(prediction)?;
+    let dim = usize::try_from(cfg.action_feature.shape[0])?;
+    ensure!(
+        steps > 0
+            && steps
+                .checked_mul(dim)
+                .and_then(|n| n.checked_mul(4))
+                .is_some(),
+        "action size exceeds capacity"
+    );
+    let device = Device::flex();
+    let output = Schema::from([(
+        "action".into(),
+        Field {
+            shape: vec![Some(1), Some(steps), Some(dim)],
+            dtype: DType::F32,
+            layout: Layout::Flat,
+            optional: false,
+        },
+    )]);
+    let policy = Box::new(ZeroActionPolicy {
+        steps,
+        dim,
+        device: device.clone(),
+    });
+    let pre = Pipeline::new(input_schema(cfg)?, vec![])?;
+    let post = Pipeline::new(output, vec![])?;
+    let default_steps = prediction;
     let execution = cfg.execution.n_action_steps.unwrap_or(default_steps);
     ensure!(
         execution > 0 && execution <= prediction,
@@ -104,7 +78,7 @@ pub fn build(cfg: &ServerConfig) -> Result<(Arc<PolicyRunner>, Capabilities)> {
         device,
         usize::try_from(prediction)?,
         usize::try_from(execution)?,
-        usize::try_from(cfg.action_feature.shape[0])?,
+        dim,
     )?);
     let started = std::time::Instant::now();
     for _ in 0..cfg.execution.warmup_calls {
@@ -112,85 +86,6 @@ pub fn build(cfg: &ServerConfig) -> Result<(Arc<PolicyRunner>, Capabilities)> {
     }
     tracing::info!(elapsed = ?started.elapsed(), "pipeline warmup complete");
     Ok((runner, caps))
-}
-
-fn load_checkpoint(cfg: &ServerConfig) -> Result<Loaded> {
-    let artifact = crate::checkpoint::Checkpoint::load(&cfg.model.repo_or_path)?;
-    let (policy, device, prediction, execution): (Box<dyn Policy>, _, _, _) = match cfg.model.policy
-    {
-        PolicyKind::Act => {
-            ensure!(
-                artifact.policy_kind == PolicyKind::Act,
-                "artifact policy differs from deployment"
-            );
-            policy::act::validate_contract(&cfg.features, &cfg.action_feature)?;
-            let policy = policy::act::ActPolicyConfig::builder()
-                .path(&artifact.model_dir)
-                .build()
-                .load_model(&cfg.model.device.into())?;
-            let (prediction, execution) = policy.horizon();
-            (
-                Box::new(policy),
-                cfg.model.device.into(),
-                prediction,
-                execution,
-            )
-        }
-        PolicyKind::Smolvla => {
-            ensure!(
-                artifact.policy_kind == PolicyKind::Smolvla,
-                "artifact policy differs from deployment"
-            );
-            let model = policy::smolvla::SmolVlaPolicyConfig::new()
-                .path(&artifact.model_dir)
-                .maybe_vlm_path(artifact.vlm_path.clone())
-                .build()
-                .load_model(&cfg.model.device.into())?;
-            let (prediction, execution) = model.horizon();
-            let device = model.device();
-            (Box::new(model), device, prediction, execution)
-        }
-        PolicyKind::Pi05 => {
-            ensure!(
-                artifact.policy_kind == PolicyKind::Pi05,
-                "artifact policy differs from deployment"
-            );
-            let model = policy::pi05::Pi05PolicyConfig::new()
-                .path(&artifact.model_dir)
-                .maybe_vlm_path(artifact.vlm_path.clone())
-                .device(cfg.model.device)
-                .build()
-                .load_model()?;
-            let (prediction, execution) = model.horizon();
-            let device = model.device();
-            (Box::new(model), device, prediction, execution)
-        }
-        PolicyKind::Cosmos3Edge => {
-            ensure!(
-                artifact.policy_kind == PolicyKind::Cosmos3Edge,
-                "artifact policy differs from deployment"
-            );
-            let model = policy::cosmos3::Cosmos3PolicyConfig::new()
-                .path(&artifact.model_dir)
-                .device(cfg.model.device)
-                .build()
-                .load_model()?;
-            let action_dim = cfg.action_feature.shape.first().copied().unwrap_or(0) as usize;
-            let model = model.with_action_dim(action_dim);
-            let (prediction, execution) = model.horizon();
-            let device = model.device();
-            (Box::new(model), device, prediction, execution)
-        }
-        PolicyKind::Zero => anyhow::bail!("zero does not load a model artifact"),
-    };
-    Ok((
-        policy,
-        artifact.preprocessor,
-        artifact.postprocessor,
-        device,
-        prediction,
-        execution,
-    ))
 }
 
 fn input_schema(cfg: &ServerConfig) -> Result<Schema> {
@@ -266,12 +161,12 @@ mod tests {
     }
 
     #[test]
-    fn model_serving_requires_explicit_native_conversion() {
+    fn model_serving_is_explicitly_unavailable_on_this_branch() {
         let cfg = ServerConfig::load(std::path::Path::new("examples/aloha_sim.toml")).unwrap();
         let Err(error) = build(&cfg) else {
-            panic!("external checkpoint accepted by serve")
+            panic!("model policy accepted before LeRobot loader landed")
         };
-        assert!(error.to_string().contains("run pneuma convert"), "{error}");
+        assert!(error.to_string().contains("not implemented"), "{error}");
     }
 
     #[test]

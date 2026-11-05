@@ -3,7 +3,7 @@
 [返回 README](../README.md) · [策略全景](policies.md)
 
 本文记录 `lerobot/cosmos3-edge` 的接入评估结论。**状态：未实现**。
-Pneuma 当前不提供 `model.policy=cosmos3_edge`，`convert` 遇到该 checkpoint 会失败。
+Pneuma 不提供可启动的 `model.policy=cosmos3_edge`；当前只有 `zero` 可运行。
 
 ## 事实
 
@@ -135,8 +135,8 @@ Keys 双三次核（**`a = -0.5`**）加抗锯齿尺度，与 torch 的 `F.inter
 注意：官方注释与常见文档都写 `a = -0.75`，但实测 PyTorch 的抗锯齿路径用的是 `-0.5`。
 这一结论由脉冲法反推权重、再按比例拟合得出，并用 256x512 → 320x160 的随机平面复核。
 
-部署侧已接入：配置枚举接受 `type = "cosmos3_edge"`，`serve` 会按 `action_feature` 设定动作
-维度；`convert` 对 cosmos3 仍返回「不支持转换」，因为处理器与合约来源尚未实现。
+部署侧尚未接入。配置枚举认识 `type = "cosmos3_edge"`，但 Serve 当前拒绝所有模型策略；
+处理器与合约来源也未实现。
 
 `Cosmos3Policy::predict` 串起整条链路：画布经 VAE 编码并归一化 → 构造含噪声的生成流状态 →
 4 步 uniPC（条件与无条件两条提示）→ 裁剪动作块。当前要求批次里已有三样**已准备**的输入：

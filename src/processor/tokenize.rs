@@ -16,7 +16,6 @@ use super::{
 #[derive(Debug)]
 pub(super) struct Prepared {
     pub tokenizer: Tokenizer,
-    pub files: BTreeMap<String, Vec<u8>>,
 }
 
 pub(super) fn load(
@@ -99,7 +98,7 @@ pub(super) fn from_files(
         pad_token: pad_token.into(),
         ..Default::default()
     }));
-    Ok(Prepared { tokenizer, files })
+    Ok(Prepared { tokenizer })
 }
 
 pub(super) fn run(

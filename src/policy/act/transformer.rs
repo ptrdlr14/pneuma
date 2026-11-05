@@ -10,7 +10,7 @@ use burn::tensor::{Device, Tensor, TensorData, s};
 
 /// torch `LayerNorm`（biased variance，eps=1e-5）。
 ///
-/// 保留 `weight`/`bias` 字段名以对齐 `state_dict` 与原生 bpk；
+/// 保留 `weight`/`bias` 字段名以对齐 PyTorch `state_dict`；
 /// 归一化本身调用 Burn 的原生算子。
 #[derive(Module, Debug)]
 pub struct LayerNorm {

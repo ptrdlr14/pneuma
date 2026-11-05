@@ -2,12 +2,10 @@
 
 #![recursion_limit = "256"]
 
-pub mod checkpoint;
 pub mod cli;
 pub mod codec;
 pub mod config;
 pub mod contract;
-pub mod convert;
 pub mod deployment;
 pub mod inference;
 pub mod policy;

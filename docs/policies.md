@@ -107,7 +107,7 @@ flowchart LR
 
 按大小排出的实现顺序，只考虑权重成本：
 
-1. **已完成**：`act` 207 MB、`smolvla` 907 MB。
+1. **模型代码已完成**：`act` 207 MB、`smolvla` 907 MB。Serve 加载入口在 `main` 重做中。
 2. **< 1 GB 的轻量档**：`tdmpc` 22 MB、`vqbet` 158 MB、`multi_task_dit` 884 MB。
    下载与本地存储几乎不构成障碍，验收迭代也最快。
 3. **1 GB 档**：`diffusion` 1.05 GB，与已实现的 SmolVLA 同量级，本机已跑通这个规模。
@@ -117,8 +117,7 @@ flowchart LR
    Qwen2.5-VL 7.5 GB、Cosmos-Reason2-2B 4.9 GB），要额外下载并在 Burn 侧实现。
 5. **> 10 GB 档**：`pi0_fast` 11.7 GB、`lingbot_va` 10.2 GB、`dm05` 10.3 GB、
    `molmoact2` 21.8 GB、`flux3` 25.4 GB、`fastwam` 26.2 GB。
-   除下载外还有本机磁盘与内存压力，当前 `convert` 也拒绝分片输入，
-   而这些仓库多为单文件大权重或多分片。
+   除下载外还有本机磁盘与内存压力，多数仓库为单文件大权重或多分片。
 
 **注意大小不应是唯一排序依据。** `tdmpc`（22 MB）最小，但它的 MPPI/CEM 规划是
 循环采样，前向形态与现有 `Batch → Batch` 差异最大；`multi_task_dit`（884 MB）小，
@@ -130,44 +129,44 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 ## Pneuma 已实现部分
 
 `policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`pi05`、`cosmos3_edge`。
-部署配置的 `policy`、checkpoint 清单的 `policy_kind`、命令行 `--policy` 都用这一个枚举，
-字符串形式由 `as_str()` 给出。其中 `zero` 返回全零动作块，只用于协议与会话冒烟。加载路径要求 `model.repo_or_path` 指向原生 bpk checkpoint，
-外部 LeRobot 目录必须先过 `pneuma convert`。
+部署配置的 `policy`、命令行 `--policy` 都用这一个枚举，字符串形式由 `as_str()` 给出。
+其中 `zero` 返回全零动作块，只用于协议与会话冒烟。
+
+本分支 `main` 正在参考 LeRobot 重做 Serve。模型代码仍保留在 `src/policy/`，
+但启动路径只接受 `zero`；`act`、`smolvla`、`pi05` 返回明确的未实现错误。
+原生 bpk checkpoint 与 `pneuma convert` 已移到 `native-format-convert` 分支。
 
 ### ACT（`src/policy/act/`）
 
 - 结构：`resnet.rs` 移植 torchvision ResNet18（含 `FrozenBatchNorm2d` 语义）、
   `transformer.rs` 为 ACT 编解码器、`position.rs` 为位置编码。
-- 参数：`ActPolicyConfig::import_lerobot` 用 `PyTorchToBurnAdapter` 处理布局，并按键重映射
-  `model.` 前缀、`in_proj_weight/bias`、`downsample.0/1`；`allow_partial(true)` 放过了
-  VAE 编码器等推理期不参与的参数，由 `convert` 存入 `interop/extra.bpk` 原样保留。
+- 权重：`ActPolicy::import_lerobot` 用 `PyTorchToBurnAdapter` 处理布局，并按键重映射
+  `model.` 前缀、`in_proj_weight/bias`、`downsample.0/1`；`allow_partial(true)` 放过
+  VAE 编码器等推理期不参与的参数。
 - 合约：`validate_contract` 在启动时硬校验 `observation.state [14]`、
   `observation.images.top [480,640,3]`、`action [14]`，即官方 ALOHA 口径。
   单视角、单步观测、无语言条件。
 - 未覆盖：`temporal_ensemble_coeff` 时间集成、`env_state` 特征、
-  除 `[14]`/`[480,640,3]` 以外的合约维度。
+  除 `[14]`/`[480,640,3]` 以外的合约维度。Serve 重做后会改为从 checkpoint 推导合约。
 
 ### SmolVLA（`src/policy/smolvla/`）
 
 - 结构：`vision.rs` 为 SigLIP 视觉塔、`transformer.rs` 为 SmolVLM2 文本模型（含 KV cache）
   与动作专家、`processing.rs` 导入 LeRobot processor JSON。
-- 参数：`PyTorchToBurnAdapter` + `model.` 前缀去除；VLM 权重在完整策略 checkpoint 内，
-  但需要本地资源目录提供 `config.json` 与 tokenizer（`convert --vlm-path`）。
+- 权重：`PyTorchToBurnAdapter` + `model.` 前缀去除；VLM 权重在完整策略 checkpoint 内，
+  但需要本地资源目录提供 `config.json` 与 tokenizer。
 - 约束：只支持 SmolVLM2-500M 架构（hidden 960 / 15 头 / vocab 49280 / 图像 512 / patch 16 / scale 4）；
   图像必须 resize 到 512×512；`add_image_special_tokens=true` 明确拒绝。
-- 数值：与官方权重做过固定噪声逐值对比，见 [SmolVLA](smolvla.md)。
 
 ### π₀.₅（`src/policy/pi05/`）
 
 - 结构：`vision.rs` 为 SigLIP-So400m（27 层、1152 宽、patch 14、224×224）、
   `gemma.rs` 为 Gemma 层（RMSNorm / adaRMS / gated MLP）、`model.rs` 为前缀缓存与联合去噪。
-- 参数：官方 checkpoint 带 `model.` 前缀（v044）或不带（`pi05_libero`），导入时按 safetensors
-  头部检测；`lm_head` 与 `embed_tokens` 绑定，导入时重映射，导出时还原。
+- 权重：官方 checkpoint 带 `model.` 前缀（v044）或不带（`pi05_libero`），
+  导入时按 safetensors 头部检测；`lm_head` 与 `embed_tokens` 绑定，导入时重映射。
 - 输入：状态按 MEAN_STD 归一化后离散化为 256 桶写入提示词；动作块 50 步、内部宽度 32，
   输出裁剪到 7 维再反归一化。
 - 约束：只支持 `gemma_2b` + `gemma_300m`；不支持 RTC、相对动作与历史观测记忆。
-- 验证：真实权重加载、一次 10 步前向与官方 Python 逐值对齐均已通过；
-  动作最大绝对误差 9.8e-3、均值 2.7e-4，见 [π₀.₅](pi05.md)。
 
 ### 共享基础设施
 
@@ -175,10 +174,9 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 
 - `contract::FeatureSpec` 与 `processor` 通用 pipeline（Rename / Batch / Rgb / ResizePad /
   Affine / Linear / Pad / Crop / Newline / Tokenize / Device / Host）。
-  ACT 的旧权重归一化缓冲与 SmolVLA 的 processor JSON 在导入时落成同一套步骤。
+  ACT 的旧权重归一化缓冲与 SmolVLA 的 processor JSON 在加载时落成同一套步骤。
 - `policy::Policy` 只要求 `predict(&self, Batch) -> Batch`，不接触协议类型。
 - `inference::PolicyRunner` 负责任务文本长度校验、前后处理、完整输出校验与执行片段截取。
-- `checkpoint`（原生 v2 bpk）与 `convert`（LeRobot ↔ Pneuma）负责参数保真与往返。
 
 ## 接入新策略的前置条件
 
@@ -187,8 +185,7 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 1. **权重自包含**：checkpoint 目录能独立推理。依赖外部 VLM 的策略需要先解决
    外部权重的本地化与 Burn 侧实现，工作量远大于单个策略。
 2. **有稳定的官方 checkpoint 用于逐值验证**：Pneuma 现有策略都做过
-   官方模型 reload 或固定噪声比对（见 `scripts/check_conversion.py`）。
-   没有可比对权重就不要宣称对齐。
+   官方模型 reload 或固定噪声比对。没有可比对权重就不要宣称对齐。
 3. **前向是纯函数或会话状态可显式表达**：`Batch` 进 `Batch` 出。
    多步观测历史（diffusion / vqbet / multi_task_dit 的 `n_obs_steps`）、
    TD-MPC 的规划状态、VQ-BeT 的码本缓存都需要先决定状态放在 `Policy` 内

@@ -331,14 +331,6 @@ impl ActPolicyConfig {
         Ok(ActPolicy { model, cfg })
     }
 
-    /// 从原生 checkpoint 严格恢复模型状态，不接受外部权重格式。
-    pub fn load_model(&self, device: &Device) -> anyhow::Result<ActPolicy> {
-        let policy = self.init(device)?;
-        let record = burn::store::ModuleRecord::load(self.path.join("model.bpk"))
-            .context("reading native ACT model.bpk; convert the LeRobot checkpoint first")?;
-        policy.load_record(record)
-    }
-
     /// 导入 LeRobot checkpoint 的模型与共享 pipeline；预热由部署执行器负责。
     pub fn import_configured(
         &self,
@@ -381,32 +373,6 @@ impl ActPolicyConfig {
 }
 
 impl ActPolicy {
-    /// 应用已加载的原生 record；结构由 `ActPolicyConfig::init` 构建。
-    pub fn load_record(self, record: burn::store::ModuleRecord) -> anyhow::Result<Self> {
-        let model = self
-            .model
-            .try_load_record(record)
-            .context("restoring ACT model record")?;
-        Ok(Self {
-            model,
-            cfg: self.cfg,
-        })
-    }
-
-    /// 保存当前内存参数与参数身份，供原生加载和后续训练恢复使用。
-    pub fn save_native(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        self.model.clone().into_record().save(path)?;
-        Ok(())
-    }
-
-    /// 导出当前推理模块的 PyTorch 参数名和布局；附属参数由转换器合并。
-    pub fn export_lerobot(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        use burn_store::ModuleSnapshot;
-        let mut store = lerobot_export_store(path);
-        self.model.save_into(&mut store)?;
-        Ok(())
-    }
-
     pub fn horizon(&self) -> (u64, u64) {
         (self.cfg.chunk_size as u64, self.cfg.n_action_steps as u64)
     }
@@ -427,16 +393,6 @@ fn lerobot_import_store(path: &std::path::Path) -> burn_store::SafetensorsStore 
         .allow_partial(true)
 }
 
-fn lerobot_export_store(path: &std::path::Path) -> burn_store::SafetensorsStore {
-    burn_store::SafetensorsStore::from_file(path)
-        .with_to_adapter(burn_store::BurnToPyTorchAdapter)
-        .with_key_remapping(r"(^|\.)in_proj\.weight$", "${1}in_proj_weight")
-        .with_key_remapping(r"(^|\.)in_proj\.bias$", "${1}in_proj_bias")
-        .with_key_remapping(r"\.downsample\.conv\.", ".downsample.0.")
-        .with_key_remapping(r"\.downsample\.norm\.", ".downsample.1.")
-        .with_key_remapping(r"^", "model.")
-}
-
 /// 合约维度 × 权重维度的纯比对：错位是 profile 与 checkpoint 的配置错误，
 /// 启动即报错好过一次 matmul panic；提出为纯函数以便用 profile 单测。
 pub fn validate_contract(features: &[FeatureSpec], action: &FeatureSpec) -> anyhow::Result<()> {
@@ -455,26 +411,6 @@ pub fn validate_contract(features: &[FeatureSpec], action: &FeatureSpec) -> anyh
         );
     }
     Ok(())
-}
-
-#[test]
-fn profile_mismatched_with_checkpoint_is_startup_error() {
-    // so101 合约 6 维、官方 ACT checkpoint 14 维：装载期就要拒绝，
-    // 否则首次观测在 Burn matmul 里 panic、拖垮整个 server。
-    use crate::config::ServerConfig;
-    let caps = ServerConfig::load(std::path::Path::new("examples/so101.toml"))
-        .unwrap()
-        .capabilities(50, 16);
-    let error = validate_contract(&caps.features, &caps.action_feature).unwrap_err();
-    assert!(error.to_string().contains("ACT requires"), "{error}");
-    let mut cfg = ServerConfig::load(std::path::Path::new("examples/aloha_sim.toml")).unwrap();
-    assert!(validate_contract(&cfg.features, &cfg.action_feature).is_ok());
-    cfg.features[1].shape = vec![240, 320, 3];
-    cfg.model.repo_or_path = "/nonexistent/checkpoint".into();
-    let Err(error) = crate::deployment::build(&cfg) else {
-        panic!("unsupported ACT image contract accepted");
-    };
-    assert!(error.to_string().contains("ACT requires"), "{error}");
 }
 
 impl Policy for ActPolicy {
@@ -517,78 +453,6 @@ fn observation_batch(state: &[f32], image: &[u8]) -> Batch {
 mod numerical_tests {
     use super::*;
     use crate::processor::{Context, Mode};
-    use burn::tensor::TensorData;
-
-    #[test]
-    fn native_weights_export_with_original_attention_keys_and_layout() {
-        use burn_store::ModuleSnapshot;
-        #[derive(Module, Debug)]
-        struct Layer {
-            in_proj: Linear,
-        }
-        let device = Device::flex();
-        let model = Layer {
-            in_proj: Linear {
-                weight: burn::module::Param::from_data(
-                    TensorData::new(vec![1f32, 2., 3., 4., 5., 6.], [2, 3]),
-                    &device,
-                ),
-                bias: Some(burn::module::Param::from_data(
-                    TensorData::new(vec![7f32, 8., 9.], [3]),
-                    &device,
-                )),
-            },
-        };
-        let directory = std::env::temp_dir().join(format!("act-convert-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&directory).unwrap();
-        model
-            .clone()
-            .into_record()
-            .save(directory.join("model.bpk"))
-            .unwrap();
-        let record = burn::store::ModuleRecord::load(directory.join("model.bpk")).unwrap();
-        let fresh = Layer {
-            in_proj: LinearConfig::new(2, 3).init(&device),
-        };
-        let loaded = fresh.try_load_record(record).unwrap();
-        assert_eq!(loaded.in_proj.weight.id, model.in_proj.weight.id);
-        let path = directory.join("active.safetensors");
-        loaded.save_into(&mut lerobot_export_store(&path)).unwrap();
-        let bytes = std::fs::read(&path).unwrap();
-        let tensors = safetensors::SafeTensors::deserialize(&bytes).unwrap();
-        let weight = tensors.tensor("model.in_proj_weight").unwrap();
-        assert_eq!(weight.shape(), [3, 2]);
-        let values: Vec<_> = weight
-            .data()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|v| f32::from_le_bytes(*v))
-            .collect();
-        assert_eq!(values, [1., 4., 2., 5., 3., 6.]);
-        assert!(tensors.tensor("model.in_proj_bias").is_ok());
-        let mut restored = Layer {
-            in_proj: LinearConfig::new(2, 3).init(&device),
-        };
-        let applied = restored
-            .load_from(&mut lerobot_import_store(&path))
-            .unwrap();
-        assert!(
-            applied.missing.is_empty() && applied.errors.is_empty() && applied.unused.is_empty(),
-            "{applied:?}"
-        );
-        assert_eq!(
-            restored
-                .in_proj
-                .weight
-                .val()
-                .into_data()
-                .try_to_vec::<f32>()
-                .unwrap(),
-            [1., 2., 3., 4., 5., 6.]
-        );
-        std::fs::remove_dir_all(directory).unwrap();
-    }
 
     fn stats() -> NormStats {
         NormStats {
@@ -711,14 +575,13 @@ mod numerical_tests {
     }
 
     #[test]
-    fn unsupported_feature_contracts_fail_before_checkpoint_io() {
+    fn validate_contract_rejects_unsupported_profiles() {
         use crate::config::ServerConfig;
         let profile = std::path::Path::new("examples/aloha_sim.toml");
         let valid = ServerConfig::load(profile).unwrap();
         assert!(validate_contract(&valid.features, &valid.action_feature).is_ok());
         for case in 0..15 {
             let mut cfg = ServerConfig::load(profile).unwrap();
-            cfg.model.repo_or_path = "/nonexistent/checkpoint".into();
             match case {
                 0 => cfg.features[0].name = "observation.other".into(),
                 1 => cfg.features[0].kind = "rgb".into(),
@@ -742,10 +605,7 @@ mod numerical_tests {
                     cfg.features.push(extra);
                 }
             }
-            let error = match crate::deployment::build(&cfg) {
-                Ok(_) => panic!("unsupported ACT contract accepted: case {case}"),
-                Err(error) => error,
-            };
+            let error = validate_contract(&cfg.features, &cfg.action_feature).unwrap_err();
             assert!(
                 error.to_string().contains("ACT requires"),
                 "case {case}: {error}"

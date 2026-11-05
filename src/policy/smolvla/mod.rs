@@ -7,7 +7,7 @@ mod tests;
 mod transformer;
 mod vision;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context, Result, ensure};
 use burn::module::Module;
@@ -250,7 +250,7 @@ pub struct SmolVlaPolicy {
 /// SmolVLA 策略的构造配置。
 ///
 /// 用 bon 生成具名 builder；`init` 只构建模型结构，
-/// 权重由 `SmolVlaPolicy::load_record` 单独恢复。
+/// 权重由 LeRobot checkpoint 导入。
 #[derive(Debug, bon::Builder)]
 #[builder(start_fn = new)]
 pub struct SmolVlaPolicyConfig {
@@ -269,7 +269,7 @@ impl SmolVlaPolicyConfig {
             .unwrap_or_else(|| self.path.join("vlm"));
         let mut vlm: SmolVlmConfig =
             serde_json::from_slice(&std::fs::read(vlm_path.join("config.json")).context(
-                "reading local SmolVLM config; provide convert --vlm-path when importing",
+                "reading local SmolVLM config; place the VLM resources under the checkpoint's vlm/ directory",
             )?)?;
         vlm.text_config.validate()?;
         let layers = if cfg.num_vlm_layers > 0 {
@@ -334,14 +334,6 @@ impl SmolVlaPolicyConfig {
         })
     }
 
-    /// 严格加载原生模型 record，外部 safetensors 必须先转换。
-    pub fn load_model(&self, device: &Device) -> Result<SmolVlaPolicy> {
-        let policy = self.init(device)?;
-        let record = burn::store::ModuleRecord::load(self.path.join("model.bpk"))
-            .context("reading native SmolVLA model.bpk; convert the LeRobot checkpoint first")?;
-        policy.load_record(record)
-    }
-
     pub fn import_configured(
         &self,
         features: &[FeatureSpec],
@@ -388,34 +380,6 @@ impl SmolVlaPolicyConfig {
 }
 
 impl SmolVlaPolicy {
-    /// 应用已加载的原生 record；结构由 `SmolVlaPolicyConfig::init` 构建。
-    pub fn load_record(self, record: burn::store::ModuleRecord) -> Result<Self> {
-        let model = self
-            .model
-            .try_load_record(record)
-            .context("restoring SmolVLA model record")?;
-        Ok(Self {
-            model,
-            cfg: self.cfg,
-            device: self.device,
-        })
-    }
-
-    /// 保存当前模型参数与参数身份，pipeline 由 checkpoint 独立保存。
-    pub fn save_native(&self, path: &Path) -> Result<()> {
-        self.model.clone().into_record().save(path)?;
-        Ok(())
-    }
-
-    /// 导出当前动作预测模块的 LeRobot 参数名及 PyTorch 布局。
-    pub fn export_lerobot(&self, path: &Path) -> Result<()> {
-        let mut store = SafetensorsStore::from_file(path)
-            .with_to_adapter(burn_store::BurnToPyTorchAdapter)
-            .with_key_remapping(r"^", "model.");
-        self.model.save_into(&mut store)?;
-        Ok(())
-    }
-
     pub fn horizon(&self) -> (u64, u64) {
         (self.cfg.chunk_size as u64, self.cfg.n_action_steps as u64)
     }

@@ -5,12 +5,12 @@
 
 ## 边界
 
-- **Pneuma（本仓，Rust）**：以 Burn 为模型执行基础，目标覆盖策略训练、推理部署及模型与 processor 的保存加载；remote-inference v1 是部署入口之一。当前已实现 ACT / SmolVLA 推理与远程服务，训练执行器尚未实现。
+- **Pneuma（本仓，Rust）**：以 Burn 为模型执行基础，目标覆盖策略训练、推理部署及模型与 processor 的加载；remote-inference v1 是部署入口之一。当前 `main` 只保留 zero 冒烟路径，正在参考 LeRobot 重做 Serve；原生格式与转换在 `native-format-convert` 分支。
 - **LeRobot（外部，Python）**：当前提供仿真环境、数据集、训练产物、rollout 客户端与数值参照；通过数据和产物适配接入，不限定 Pneuma 只能做推理。
 - 当前边界：`policy::Policy` 表达模型预测，`processor::Pipeline` 组合数据转换，具体 `inference::PolicyRunner` 组合模型与两条 pipeline；`deployment` 绑定执行配置，`codec` 承担在线记录转换。库入口供本地 Rust 调用方复用。训练执行器与模型 loss 接口尚待实现。
 - 一个部署 = 一套合约 profile；协议字段、semantics、类型名一处一名，不留第二套说法。
 
-下图同时展示当前组合与训练扩展方向；pipeline 和部署快照保存加载已实现，训练执行器及训练恢复状态尚待实现。
+下图同时展示当前组合与训练扩展方向；pipeline 已实现，训练执行器及训练恢复状态尚待实现。
 
 ```mermaid
 flowchart TB
@@ -23,9 +23,9 @@ flowchart TB
     policy --> post["输出 Pipeline"]
     post --> runner
     policy -->|损失| trainer
-    artifact["Checkpoint：bpk、配置、pipeline、统计与资源"] -.加载 / 保存.-> pre
-    artifact -.加载 / 保存.-> policy
-    artifact -.加载 / 保存.-> post
+    checkpoint["LeRobot checkpoint 目录：配置、processor 与权重"] -.加载.-> pre
+    checkpoint -.加载.-> policy
+    checkpoint -.加载.-> post
 ```
 
 ## 通用 processor pipeline
@@ -50,13 +50,20 @@ reset 与 predict 在拥有状态的 worker 上串行处理；server 可以先�
 
 ### 保存、加载与互操作
 
-原生 `Checkpoint` 是内部唯一部署产物：版本化 manifest、模型配置与 `model.bpk`、输入 / 输出 pipeline 的有序步骤配置、归一化统计及 tokenizer 等资源引用和内容摘要。`pneuma convert --from lerobot --to pneuma` 在边界导入 safetensors，`pneuma serve` 对模型策略只加载原生 checkpoint；反向 convert 导出 LeRobot 权重与配套资源。初版转换保留当前推理模块未使用的源参数，作为独立 bpk 附属权重参与导出，不宣称这些参数已实现训练。导出从当前原生模型参数生成，不返回原始权重文件冒充转换结果。默认运行参数为 F32，导入 BF16 时显式转换并记录；不承诺字节级往返。转换不包含优化器、调度器或训练恢复状态。
+`main` 分支不再定义统一的 `Checkpoint` 类型。原生 v2 产物（manifest、`model.bpk`、
+pipeline 配置与 `interop/extra.bpk`）和 LeRobot ↔ Pneuma 转换整体移到
+`native-format-convert` 分支。理由是各策略的保存方式不同，统一 checkpoint 边界会把
+策略私有布局带进公共 API，也与 LeRobot 没有统一 checkpoint 类的事实不符。
 
-Checkpoint 包含步骤配置保存稳定类型标识、版本和参数；数值状态存 tensor 文件，不序列化 trait object。资源引用使用产物内相对路径，外部资源通过显式解析器绑定并校验摘要，不在加载时隐式联网。
+当前 Serve 重做的目标：`model.repo_or_path` 直接指向 LeRobot checkpoint 目录，
+从 `config.json` 与 `policy_preprocessor.json` / `policy_postprocessor.json` 及其引用的
+步骤 safetensors 读取结构、shape 与归一化统计；策略权重从 `model.safetensors` 导入；
+启动时校验执行 contract，再用完整 runner 预热。模型代码保留在各自策略目录，
+加载入口属于策略模块，不经过通用序列化层。
 
-`Checkpoint::save` 通过模型回调保存实际 Burn `ModuleRecord`，模型文件为 `model/model.bpk`；两条 pipeline 与配置随版本 2 manifest 发布。转换器保留源 processor、统计和未用参数 bpk 以支持权重导出，检查全量参数名、shape 与 dtype 变化；pipeline 修改后初版拒绝反向导出。服务不再识别旧版本 1 safetensors 产物或外部 checkpoint，临时目录校验后发布，拒绝覆盖已有产物，目标遵循单写者约定。未来训练恢复 checkpoint 额外保存优化器、训练进度、采样器和 RNG 等必要状态，并明确恢复粒度；部署产物不包含 episode cache。数据统计、模型参数与调用缓存是三类不同生命周期，不能合并为一个笼统的 processor state。
-
-LeRobot checkpoint 由导入适配器翻译为同一组步骤与资源绑定，旧 ACT 内嵌归一化缓冲也在此转换；适配规则不进入运行时热路径。导出 LeRobot 仅支持能完整表达的步骤和模型，不能表达时明确失败，不宣称所有产物双向兼容。模型代码只保留网络计算与损失，不保留第二条专用预处理路径。
+训练恢复 checkpoint 尚未实现。未来若实现，优化器、训练进度、采样器和 RNG 等状态
+由训练执行器定义；部署 artifact 不包含 episode cache。数据统计、模型参数与调用缓存
+是三类不同生命周期，不能合并为一个笼统的 processor state。
 
 ### 迁移与验证
 
@@ -79,19 +86,19 @@ ACTION 的 `server_durations.queue` 从回调接收时刻计到 worker 内 predi
 1. **实现**：策略用 Burn 手写模块，结构体与字段名对齐 PyTorch 属性名（`ACTPolicy`、`resnet`、`encoder`…），使权重键无需批量重映射。不用 `burn-onnx`，不用 `ort`——lerobot checkpoint 本身就是 `model.safetensors` + `config.json`，ONNX 中介只会引入算子覆盖与动态 shape 两类无谓风险。
 2. **版本与 features**：Cargo 版本要求为 `0.22.0-pre.3`，当前 lockfile 解析为 Burn `0.22.1`（0.22 与 0.21 API 断裂：`Tensor::<D>` 不再泛型于 Backend）。关闭 `burn`、`burn-store` 默认 features，分别显式启用 `std/flex/metal/autodiff` 和 `std/safetensors/memmap`，支持推理、pipeline 梯度与 safetensors 适配，未启用训练执行器、optimizer 和 PyTorch archive reader 依赖路径。MSRV 1.95，本机 nightly 1.101 满足。
 3. **后端**：`model.device=auto|flex|metal` 选择设备；`auto` 使用 `Device::default()`（启用后端 GPU 优先于 CPU，遵循 Burn 的 `BURN_DEVICE` 默认设备机制），显式 `flex`/`metal` 调用对应构造器。编译期同时启 `flex`（纯 Rust CPU，数值可复现）与 `metal`（Apple GPU）。部署构建完成后按 `execution.warmup_calls` 通过完整 runner 做零观测预热：metal 首推理的内核 JIT（秒级）挪进启动期，兼作权重/算子的加载自检。dtype 固定 f32。
-4. **权重**：convert 使用 `SafetensorsStore + PyTorchToBurnAdapter` 导入、`BurnToPyTorchAdapter` 导出并执行模型键名双向映射；内部保存与 serve 加载使用 Burn `ModuleRecord` 的 bpk，保留参数身份。键对不上时按键对照修正，不做名称猜测。
+4. **权重**：Serve 用 `SafetensorsStore + PyTorchToBurnAdapter` 直接读取 LeRobot `model.safetensors`，并按模型键名执行重映射。键对不上时按键对照修正，不做名称猜测。当前分支不保存中间 bpk。
 5. **推理形态**：首版只做 plain chunk——观测进、`[chunk_size, action_dim]` 出，配合客户端 `chunk_merge=append`。temporal ensembling、RTC/blending、aligned merge 不在首版，入口处显式拒绝（与骨架既有原则一致）。
-6. **构造约定**：面向部署的 `*PolicyConfig` 用 bon 生成具名 builder，`build()` 只收集选项，`init()` 只构建结构，权重由 `load_record` 恢复。ACT、π₀.₅、Cosmos3 的配置同时保存 `crate::config::Device`；SmolVLA 由调用方在 `init`、`load_model`、`import_*` 传入已解析的 Burn `Device`。来自 checkpoint 的配置结构保持 serde 反序列化，内部模型组件沿用 Burn `XxxConfig::init(device)`。裸 `new` 只保留给不持有张量的普通数据结构。
+6. **构造约定**：面向部署的 `*PolicyConfig` 用 bon 生成具名 builder，`build()` 只收集选项，`init()` 构建结构并返回可加载权重的策略。ACT、π₀.₅、Cosmos3 的配置同时保存 `crate::config::Device`；SmolVLA 由调用方在 `init`、`import_*` 传入已解析的 Burn `Device`。来自 checkpoint 的配置结构保持 serde 反序列化，内部模型组件沿用 Burn `XxxConfig::init(device)`。裸 `new` 只保留给不持有张量的普通数据结构。
 
 ## 合约 profile
 
 部署合约写在 TOML 文件中，字段分组沿用 LeRobot（`model`、`execution`、`zenoh`、`features`、`action_feature`）。`--config server.toml` 指定文件，CLI 只提供常见启动调整：checkpoint、设备、策略、动作频率、执行步数、预热次数及网络拓扑；schema、semantics 和完整部署信息只在 TOML 中维护。so101 / aloha_sim 是 `examples/` 下的部署示例，不在源码中维护另一套 profile。
 
-`cli/` 用 clap 子命令区分 `convert` 与 `serve`：`mod.rs` 只定义 `Cli`、`Command` 和共享的 `PolicyKind` 展示适配，`serve.rs` 以 `ModelArgs`、`ExecutionArgs`、`NetworkArgs` 组织类型化参数，`convert.rs` 保存转换参数与执行入口。serve 采用 `--device`、`--action-fps` 等长选项；仅将显式传入的值直接赋给 `ServerConfig` 字段，不经过 TOML 序列化和点号路径解析。字符串按 argv 原样接收；`--listen`、`--connect` 可重复指定地址，`--clear-listen`、`--clear-connect` 显式清空对应列表（与同一列表的地址参数互斥）。`ServerConfig::load` 只读取和反序列化 TOML；应用 CLI 覆盖后，由 `Server::new` 校验最终配置，再加载策略。`main` 通过 clap 处理帮助、版本和参数诊断，配置模块不退出进程。旧点号 CLI 参数移除，TOML 格式保持不变。
+`cli/` 用 clap 子命令组织入口。当前分支只有 `serve`，`mod.rs` 定义 `Cli`、`Command` 和共享的 `PolicyKind` 展示适配，`serve.rs` 以 `ModelArgs`、`ExecutionArgs`、`NetworkArgs` 组织类型化参数。serve 采用 `--device`、`--action-fps` 等长选项；仅将显式传入的值直接赋给 `ServerConfig` 字段，不经过 TOML 序列化和点号路径解析。字符串按 argv 原样接收；`--listen`、`--connect` 可重复指定地址，`--clear-listen`、`--clear-connect` 显式清空对应列表（与同一列表的地址参数互斥）。`ServerConfig::load` 只读取和反序列化 TOML；应用 CLI 覆盖后，由 `Server::new` 校验最终配置，再加载策略。`main` 通过 clap 处理帮助、版本和参数诊断，配置模块不退出进程。
 
-部署配置负责通用 schema、semantics、执行和网络约束；ACT 支持的固定 state/image/action 特征由 ACT 模块的纯校验函数维护，策略构建在读取 checkpoint 和预热之前校验，并在最终通告合约上复用。checkpoint 数值不变量在构造模块前校验，归一化缓冲在预热前校验；不合法输入返回启动错误。
+部署配置负责通用 schema、semantics、执行和网络约束；ACT 支持的固定 state/image/action 特征由 ACT 模块的纯校验函数维护，策略构建在读取权重和预热之前校验，并在最终通告合约上复用。checkpoint 数值不变量在构造模块前校验，归一化统计在预热前校验；不合法输入返回启动错误。
 
-`model.policy=zero|act|smolvla` 选择实现，`model.repo_or_path` 为本地原生 bpk checkpoint 目录；`model.device=auto|flex|metal` 显式选择 Burn 后端。ACT 与 SmolVLA 的预测/执行步数默认取 checkpoint，`execution.n_action_steps` 可限制执行片段；zero 的步数在示例中显式声明。配置中不支持的字段或取值在启动时拒绝。
+`model.policy=zero|act|smolvla|pi05` 选择实现。当前只有 zero 可启动；模型策略返回明确的未实现错误，等待直接加载 LeRobot checkpoint 的 Serve 落地。`model.repo_or_path` 将指向 LeRobot checkpoint 目录；`model.device=auto|flex|metal` 显式选择 Burn 后端。预测与执行步数将从 checkpoint 的 `chunk_size` / `n_action_steps` 读取，`execution.n_action_steps` 可限制执行片段；zero 的步数在示例中显式声明。配置中不支持的字段或取值在启动时拒绝。
 
 | profile | state | 相机 | action | action_interval | semantics |
 |---|---|---|---|---|---|
@@ -108,25 +115,21 @@ ACTION 的 `server_durations.queue` 从回调接收时刻计到 worker 内 predi
 
 SmolVLA 沿用 `PolicyRunner` 与 Burn 单路径，直接加载 LeRobot 本地 checkpoint。新增 SmolVLM2 视觉/文本编码与动作专家，使用 flow matching 生成动作块。`OBSERVATION.body.task` 随请求传入策略，作为语言条件；`capabilities.language` 仍表示独立的语言生成能力，不因支持任务文本而开启。请求不在策略内保留任务或 KV cache，避免 reset/close 与旧 worker 之间共享可变状态；每次推理内部缓存视觉与文本前缀。
 
-图像、状态与动作的 shape 来自 checkpoint 的特征配置，部署相机按 checkpoint 顺序匹配。tokenizer 和 VLM 配置作为本地模型资源加载，运行时不隐式联网。数值验证固定输入图像、任务 token、状态与初始噪声，对照官方 Python 的前缀表示、速度场及最终动作块；普通测试使用小尺寸模块覆盖注意力、位置编码、预处理和动作截取。
+图像、状态与动作的 shape 来自 checkpoint 的特征配置，部署相机按 checkpoint 顺序匹配。tokenizer 和 VLM 配置作为本地模型资源加载，运行时不隐式联网。
 
-LIBERO 闭环由 `scripts/libero_benchmark.py` 驱动官方 `LiberoEnv` 和 `LiberoProcessorStep`，环境/控制归 LeRobot，Pneuma 只做远程动作块推理。原 SmolVLA LIBERO 配置的 state6/stats8 冲突通过独立评测配置副本显式修正为官方 state8，两路真实相机不补伪第三路；保留原权重与逐项修改记录。默认 spatial 十任务、每任务五局，逐局原子落盘，Python CPU 与 Metal 分别采样噪声，报告初始状态配对及描述性成功率；不将其视为固定噪声数值对齐或标准全量榜单。详见 `docs/libero-benchmark.md`。
+LIBERO 与 ALOHA 闭环评测脚本依赖模型 Serve 路径；这些脚本和记录随
+`native-format-convert` 分支保留，Serve 重做后再恢复。
 
 ## 里程碑
 
 | # | 交付 | 通过判据 |
 |---|---|---|
-| M1 | `aloha_sim` profile + so101 回归 | `integration_smoke.py` 验证 so101 zero 生命周期与全零动作；ALOHA ACT 由 checkpoint parity 和仿真 harness 验证；`cargo test` 绿 |
-| M2 | Burn ACT 移植 + safetensors 加载 | `scripts/dump_act_reference.py` 生成参照产物，ignored 测试 `act_parity` 对齐 Burn `run` 与 Python `predict_action_chunk`+Unnormalize（f32 容差 ~1e-4；实测 max abs diff 3e-7）；`act_bisect_stages` 按 backbone/encoder 分段定位 |
-| M3 | 仿真 harness `scripts/sim_rollout.py` | aloha env ↔ 官方 `RemoteClient` 闭环（connect→admit→infer→step）；rollout CLI 是 robot-only、eval 不接 remote，此 harness 即「无硬件全链路」正式替身；记录 roundtrip 与任务成功率 |
-| M4 | GPU 后端 | `BURN_DEVICE=metal` 下 parity 与 M3 重跑通过，给出延迟对比（实测 parity 2.7e-7；worker med 317→48ms，6.6×；成功率 metal 3/5 vs flex 4/5，5-ep 小样本，混沌敏感） |
+| M1 | `aloha_sim` profile + so101 回归 | `integration_smoke.py` 验证 so101 zero 生命周期与全零动作；`cargo test` 绿 |
+| M2 | Burn ACT 移植 | 模型代码已移植；权重加载与 parity 测试随 Serve 重做恢复，参照脚本见 `native-format-convert` 分支 |
+| M3 | 仿真 harness `scripts/sim_rollout.py` | aloha env ↔ 官方 `RemoteClient` 闭环（connect→admit→infer→step）；脚本随 `native-format-convert` 分支保留 |
+| M4 | GPU 后端 | `BURN_DEVICE=metal` 下 parity 与 M3 重跑通过，给出延迟对比 |
 
-## ALOHA 配对评测
+## 评测
 
-`scripts/sim_rollout.py --backend=all` 对同一 checkpoint 运行 Python ACT（CPU）、Rust Flex、Rust Metal；首轮固定种子 0–49。三方共享环境、图像尺寸、归一化缓冲、预测与执行步数；每局上限显式设为 LeRobot AlohaEnv 的 400 步，记录初始物理状态和图像摘要（渲染可能非确定性）。执行 plain chunk，不做 temporal ensembling、裁剪或插值。Python 使用官方 `ACTPolicy.predict_action_chunk`，权重和归一化加载方式与数值对齐脚本相同。环境按步推进，不按真实时间调度，因此成功率评测不衡量控制截止时间违约。
-
-每局记录种子、初始观测摘要、成功与否、步数、逐请求耗时及服务端 worker 耗时；报告成功率 Wilson 95% 区间、与 Python 基线逐种子差异和配对 bootstrap 95% 区间。Python 本地调用耗时包含前后处理，Rust 请求耗时包含协议和传输；两者分别标注，不将差值当成纯传输开销。结果写入 `outputs/`，记录 checkpoint 内容哈希、服务端二进制哈希、代码版本和仿真依赖版本，逐局原子保存；续跑要求配置和版本相同。服务端由脚本启动并持有进程句柄，只清理自己启动的进程。
-
-该轮为描述性基线，尚未约定允许的成功率偏差，不自动宣称通过非劣性验收。
-
-依赖安装走 lerobot extras：`.[remote,aloha]`（`gym-aloha` 由 pyproject 钉版；本机装不上则按既有备选降级 pusht + 社区权重）。每个里程碑收口都重跑 M1 判据，防真机 profile 回归。
+ALOHA 与 LIBERO 的闭环评测依赖模型 Serve 路径，详细命令、统计口径与已有结果
+保存在 `native-format-convert` 分支。`main` 当前只验证协议与 zero 生命周期。

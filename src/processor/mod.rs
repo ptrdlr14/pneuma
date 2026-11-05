@@ -1,6 +1,5 @@
 //! 训练与推理共享的数据、schema 和可组合转换。
 
-mod artifact;
 mod data;
 mod pipeline;
 mod step;

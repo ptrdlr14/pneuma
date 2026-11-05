@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::processor::{Context, Mode};
+use std::path::Path;
 
 fn read_f32(dir: &Path, manifest: &serde_json::Value, name: &str) -> Vec<f32> {
     let file = manifest["tensors"][name]["file"]
@@ -84,25 +85,15 @@ fn smolvla_parity() {
         Ok("metal") => crate::config::Device::Metal,
         _ => crate::config::Device::Flex,
     };
-    let (policy, preprocessor, postprocessor) =
-        if let Some(native) = std::env::var_os("PNEUMA_SMOLVLA_NATIVE") {
-            let checkpoint = crate::checkpoint::Checkpoint::load(Path::new(&native)).unwrap();
-            let policy = SmolVlaPolicyConfig::new()
-                .path(&checkpoint.model_dir)
-                .maybe_vlm_path(checkpoint.vlm_path.clone())
-                .build()
-                .load_model(&backend.into())
-                .unwrap();
-            (policy, checkpoint.preprocessor, checkpoint.postprocessor)
-        } else {
-            let (policy, pre, post, _) = SmolVlaPolicyConfig::new()
-                .path(dir.join("checkpoint"))
-                .vlm_path(vlm)
-                .build()
-                .import_configured(&features, &action, &backend.into())
-                .unwrap();
-            (policy, pre, post)
-        };
+    let (policy, preprocessor, postprocessor) = {
+        let (policy, pre, post, _) = SmolVlaPolicyConfig::new()
+            .path(dir.join("checkpoint"))
+            .vlm_path(vlm)
+            .build()
+            .import_configured(&features, &action, &backend.into())
+            .unwrap();
+        (policy, pre, post)
+    };
     let task = manifest["task"].as_str().unwrap_or("pick up the red cube");
     let raw_state = read_f32(&dir, &manifest, "raw_state");
     let mut raw = Batch {

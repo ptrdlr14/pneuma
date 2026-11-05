@@ -23,6 +23,5 @@ async fn main() -> anyhow::Result<()> {
             args.apply(&mut config);
             Server::new(config)?.run().await
         }
-        cli::Command::Convert(args) => args.run(),
     }
 }

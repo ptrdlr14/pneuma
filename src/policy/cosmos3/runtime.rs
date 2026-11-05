@@ -399,12 +399,6 @@ impl Cosmos3Runtime {
     pub(super) fn vae2llm_weight(&self) -> Tensor<2> {
         self.embeddings.vae2llm_weight()
     }
-
-    /// 保存为原生 bpk 文件，供 `serve` 直接加载。
-    pub(super) fn save(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        self.clone().into_record().save(path)?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
