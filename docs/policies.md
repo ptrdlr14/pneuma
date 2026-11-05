@@ -107,7 +107,7 @@ flowchart LR
 
 按大小排出的实现顺序，只考虑权重成本：
 
-1. **模型代码已完成**：`act` 207 MB、`smolvla` 907 MB。Serve 加载入口在 `main` 重做中。
+1. **模型代码与 Serve 加载已接入**：`act` 207 MB、`smolvla` 907 MB。
 2. **< 1 GB 的轻量档**：`tdmpc` 22 MB、`vqbet` 158 MB、`multi_task_dit` 884 MB。
    下载与本地存储几乎不构成障碍，验收迭代也最快。
 3. **1 GB 档**：`diffusion` 1.05 GB，与已实现的 SmolVLA 同量级，本机已跑通这个规模。
@@ -132,8 +132,9 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 部署配置的 `policy`、命令行 `--policy` 都用这一个枚举，字符串形式由 `as_str()` 给出。
 其中 `zero` 返回全零动作块，只用于协议与会话冒烟。
 
-本分支 `main` 正在参考 LeRobot 重做 Serve。模型代码仍保留在 `src/policy/`，
-但启动路径只接受 `zero`；`act`、`smolvla`、`pi05` 返回明确的未实现错误。
+`main` 的 `serve` 直接加载 LeRobot checkpoint：`act`、`smolvla`、`pi05` 可用，
+`cosmos3_edge` 返回明确错误。每个策略在 `deployment::load` 中选择自己的加载入口，
+共同部分只保留 `PolicyRunner` 组装。
 原生 bpk checkpoint 与 `pneuma convert` 已移到 `native-format-convert` 分支。
 
 ### ACT（`src/policy/act/`）
@@ -147,7 +148,7 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
   `observation.images.top [480,640,3]`、`action [14]`，即官方 ALOHA 口径。
   单视角、单步观测、无语言条件。
 - 未覆盖：`temporal_ensemble_coeff` 时间集成、`env_state` 特征、
-  除 `[14]`/`[480,640,3]` 以外的合约维度。Serve 重做后会改为从 checkpoint 推导合约。
+  除 `[14]`/`[480,640,3]` 以外的合约维度。后续将从 checkpoint 推导合约。
 
 ### SmolVLA（`src/policy/smolvla/`）
 

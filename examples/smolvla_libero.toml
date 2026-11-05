@@ -1,13 +1,12 @@
-# SmolVLA LIBERO 合约模板：必须使用 state、processor 统计与动作语义一致的 checkpoint。
-# 已发现的 lerobot/smolvla_libero 本地副本 config state=6、stats=8，不能直接加载。
-# 此处采用 8 维 state，供明确确认该状态定义的 checkpoint 和数值参照使用。
+# SmolVLA LIBERO 合约：对应 lerobot/smolvla_libero 的 8 维 state、两路相机与 7 维动作。
+# SmolVLM2 资源需放在 checkpoint 的 vlm/ 子目录，或由调用方提供同结构目录。
 deployment = "libero"
 semantics = "libero-end-effector-delta-v1"
 
 [model]
 policy = "smolvla"
-repo_or_path = "/absolute/path/to/native/smolvla-checkpoint"
-device = "metal"
+repo_or_path = "models/lerobot/smolvla_libero"
+device = "auto"
 
 [execution]
 supported_modes = ["chunk"]
@@ -38,13 +37,6 @@ shape = [256, 256, 3]
 dtype = "uint8"
 kind = "rgb"
 semantics = "libero-camera2-rgb-v1"
-
-[[features]]
-name = "observation.images.camera3"
-shape = [256, 256, 3]
-dtype = "uint8"
-kind = "rgb"
-semantics = "libero-camera3-rgb-v1"
 
 [action_feature]
 name = "action"

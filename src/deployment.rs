@@ -8,51 +8,31 @@ use burn::prelude::Device;
 use crate::{
     config::ServerConfig,
     inference::PolicyRunner,
-    policy::{PolicyKind, zero::ZeroActionPolicy},
+    policy::{self, Policy, PolicyKind, zero::ZeroActionPolicy},
     processor::{Batch, DType, Data, Field, Layout, Pipeline, Schema},
     protocol::Capabilities,
 };
 
+/// 一个策略的装载结果：模型、两条 pipeline、设备与两个 horizon。
+struct Loaded {
+    policy: Box<dyn Policy>,
+    pre: Pipeline,
+    post: Pipeline,
+    device: Device,
+    prediction: u64,
+    execution: u64,
+}
+
 /// 在服务启动时绑定策略、pipeline 与执行合约。
-///
-/// 当前分支只保留 zero 冒烟路径。模型策略正在改为直接加载 LeRobot checkpoint。
 pub fn build(cfg: &ServerConfig) -> Result<(Arc<PolicyRunner>, Capabilities)> {
-    ensure!(
-        matches!(cfg.model.policy, PolicyKind::Zero),
-        "model serving is not implemented on this branch; loading LeRobot checkpoints is being rebuilt"
-    );
-    let prediction = cfg
-        .execution
-        .prediction_steps
-        .ok_or_else(|| anyhow::anyhow!("zero requires execution.prediction_steps"))?;
-    let steps = usize::try_from(prediction)?;
-    let dim = usize::try_from(cfg.action_feature.shape[0])?;
-    ensure!(
-        steps > 0
-            && steps
-                .checked_mul(dim)
-                .and_then(|n| n.checked_mul(4))
-                .is_some(),
-        "action size exceeds capacity"
-    );
-    let device = Device::flex();
-    let output = Schema::from([(
-        "action".into(),
-        Field {
-            shape: vec![Some(1), Some(steps), Some(dim)],
-            dtype: DType::F32,
-            layout: Layout::Flat,
-            optional: false,
-        },
-    )]);
-    let policy = Box::new(ZeroActionPolicy {
-        steps,
-        dim,
-        device: device.clone(),
-    });
-    let pre = Pipeline::new(input_schema(cfg)?, vec![])?;
-    let post = Pipeline::new(output, vec![])?;
-    let default_steps = prediction;
+    let Loaded {
+        policy,
+        pre,
+        post,
+        device,
+        prediction,
+        execution: default_steps,
+    } = load(cfg)?;
     let execution = cfg.execution.n_action_steps.unwrap_or(default_steps);
     ensure!(
         execution > 0 && execution <= prediction,
@@ -71,6 +51,7 @@ pub fn build(cfg: &ServerConfig) -> Result<(Arc<PolicyRunner>, Capabilities)> {
             .all(|(name, field)| field.optional || declared.contains_key(name)),
         "pipeline requires an undeclared deployment input"
     );
+    let dim = usize::try_from(cfg.action_feature.shape[0])?;
     let caps = cfg.capabilities(prediction, execution);
     let runner = Arc::new(PolicyRunner::new(
         policy,
@@ -86,6 +67,118 @@ pub fn build(cfg: &ServerConfig) -> Result<(Arc<PolicyRunner>, Capabilities)> {
     }
     tracing::info!(elapsed = ?started.elapsed(), "pipeline warmup complete");
     Ok((runner, caps))
+}
+
+/// 按策略类型选择加载入口。每种策略负责自己的权重键、processor 与 horizon；
+/// 公共部分只有 `PolicyRunner` 的组装。
+fn load(cfg: &ServerConfig) -> Result<Loaded> {
+    let path = &cfg.model.repo_or_path;
+    match cfg.model.policy {
+        PolicyKind::Zero => {
+            let prediction = cfg
+                .execution
+                .prediction_steps
+                .ok_or_else(|| anyhow::anyhow!("zero requires execution.prediction_steps"))?;
+            let steps = usize::try_from(prediction)?;
+            let dim = usize::try_from(cfg.action_feature.shape[0])?;
+            ensure!(
+                steps > 0
+                    && steps
+                        .checked_mul(dim)
+                        .and_then(|n| n.checked_mul(4))
+                        .is_some(),
+                "action size exceeds capacity"
+            );
+            let device = Device::flex();
+            let output = Schema::from([(
+                "action".into(),
+                Field {
+                    shape: vec![Some(1), Some(steps), Some(dim)],
+                    dtype: DType::F32,
+                    layout: Layout::Flat,
+                    optional: false,
+                },
+            )]);
+            Ok(Loaded {
+                policy: Box::new(ZeroActionPolicy {
+                    steps,
+                    dim,
+                    device: device.clone(),
+                }),
+                pre: Pipeline::new(input_schema(cfg)?, vec![])?,
+                post: Pipeline::new(output, vec![])?,
+                device,
+                prediction,
+                execution: prediction,
+            })
+        }
+        PolicyKind::Act => {
+            policy::act::validate_contract(&cfg.features, &cfg.action_feature)?;
+            let device: Device = cfg.model.device.into();
+            let (policy, pre, post, unused) = policy::act::ActPolicyConfig::builder()
+                .path(path)
+                .build()
+                .import_configured(&device)?;
+            trace_unused(&unused);
+            let (prediction, execution) = policy.horizon();
+            Ok(Loaded {
+                policy: Box::new(policy),
+                pre,
+                post,
+                device,
+                prediction,
+                execution,
+            })
+        }
+        PolicyKind::Smolvla => {
+            let device: Device = cfg.model.device.into();
+            let (policy, pre, post, unused) = policy::smolvla::SmolVlaPolicyConfig::new()
+                .path(path)
+                .build()
+                .import_configured(&cfg.features, &cfg.action_feature, &device)?;
+            trace_unused(&unused);
+            let (prediction, execution) = policy.horizon();
+            let device = policy.device();
+            Ok(Loaded {
+                policy: Box::new(policy),
+                pre,
+                post,
+                device,
+                prediction,
+                execution,
+            })
+        }
+        PolicyKind::Pi05 => {
+            let (policy, pre, post, unused) = policy::pi05::Pi05PolicyConfig::new()
+                .path(path)
+                .device(cfg.model.device)
+                .build()
+                .import_configured(&cfg.features, &cfg.action_feature)?;
+            trace_unused(&unused);
+            let (prediction, execution) = policy.horizon();
+            let device = policy.device();
+            Ok(Loaded {
+                policy: Box::new(policy),
+                pre,
+                post,
+                device,
+                prediction,
+                execution,
+            })
+        }
+        PolicyKind::Cosmos3Edge => {
+            anyhow::bail!("cosmos3_edge serving is not implemented; use act, smolvla or pi05")
+        }
+    }
+}
+
+fn trace_unused(unused: &[String]) {
+    if !unused.is_empty() {
+        tracing::debug!(
+            count = unused.len(),
+            "checkpoint parameters unused by inference"
+        );
+    }
 }
 
 fn input_schema(cfg: &ServerConfig) -> Result<Schema> {
@@ -161,12 +254,12 @@ mod tests {
     }
 
     #[test]
-    fn model_serving_is_explicitly_unavailable_on_this_branch() {
+    fn model_serving_reports_unreadable_checkpoint() {
         let cfg = ServerConfig::load(std::path::Path::new("examples/aloha_sim.toml")).unwrap();
         let Err(error) = build(&cfg) else {
-            panic!("model policy accepted before LeRobot loader landed")
+            panic!("missing checkpoint accepted")
         };
-        assert!(error.to_string().contains("not implemented"), "{error}");
+        assert!(error.to_string().contains("ACT statistics"), "{error}");
     }
 
     #[test]

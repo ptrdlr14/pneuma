@@ -289,11 +289,13 @@ fn validate_steps(pre: &ImportedPipeline, post: &ImportedPipeline) -> Result<()>
     struct RenameConfig {
         rename_map: HashMap<String, String>,
     }
+    // 部署合约已经使用 checkpoint 的特征名。LeRobot 的 rename_map 只服务于
+    // 数据集旧键名，这里解析以校验结构，但不把它带进运行时 schema。
     let rename: RenameConfig =
         serde_json::from_value(pre.steps[0].config.clone()).context("parsing rename processor")?;
-    ensure!(
-        rename.rename_map.is_empty(),
-        "non-empty rename_map is unsupported; deployment features must use checkpoint names directly"
+    tracing::debug!(
+        count = rename.rename_map.len(),
+        "ignoring LeRobot observation rename map"
     );
     for index in [1, 2] {
         ensure!(
@@ -813,17 +815,15 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_step_and_rename_are_explicit_errors() {
+    fn rename_map_is_ignored_and_unknown_steps_are_rejected() {
         let (fixture, cfg) = Fixture::new(6);
         let path = fixture.0.join("policy_preprocessor.json");
         let mut value: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         value["steps"][0]["config"]["rename_map"] = serde_json::json!({"old":"new"});
         fixture.write("policy_preprocessor.json", &value);
         assert!(
-            import_pipelines(&fixture.0, &cfg, &fixture.0)
-                .unwrap_err()
-                .to_string()
-                .contains("rename_map")
+            import_pipelines(&fixture.0, &cfg, &fixture.0).is_ok(),
+            "LeRobot rename_map must not block deployment feature names"
         );
         value["steps"][2]["registry_name"] = "custom_processor".into();
         fixture.write("policy_preprocessor.json", &value);

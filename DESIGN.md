@@ -5,7 +5,7 @@
 
 ## 边界
 
-- **Pneuma（本仓，Rust）**：以 Burn 为模型执行基础，目标覆盖策略训练、推理部署及模型与 processor 的加载；remote-inference v1 是部署入口之一。当前 `main` 只保留 zero 冒烟路径，正在参考 LeRobot 重做 Serve；原生格式与转换在 `native-format-convert` 分支。
+- **Pneuma（本仓，Rust）**：以 Burn 为模型执行基础，目标覆盖策略训练、推理部署及模型与 processor 的加载；remote-inference v1 是部署入口之一。当前 `main` 的 `serve` 直接从 LeRobot checkpoint 加载 ACT、SmolVLA 与 π₀.₅，并保留 zero 冒烟；原生格式与转换在 `native-format-convert` 分支。
 - **LeRobot（外部，Python）**：当前提供仿真环境、数据集、训练产物、rollout 客户端与数值参照；通过数据和产物适配接入，不限定 Pneuma 只能做推理。
 - 当前边界：`policy::Policy` 表达模型预测，`processor::Pipeline` 组合数据转换，具体 `inference::PolicyRunner` 组合模型与两条 pipeline；`deployment` 绑定执行配置，`codec` 承担在线记录转换。库入口供本地 Rust 调用方复用。训练执行器与模型 loss 接口尚待实现。
 - 一个部署 = 一套合约 profile；协议字段、semantics、类型名一处一名，不留第二套说法。
@@ -55,11 +55,12 @@ pipeline 配置与 `interop/extra.bpk`）和 LeRobot ↔ Pneuma 转换整体移�
 `native-format-convert` 分支。理由是各策略的保存方式不同，统一 checkpoint 边界会把
 策略私有布局带进公共 API，也与 LeRobot 没有统一 checkpoint 类的事实不符。
 
-当前 Serve 重做的目标：`model.repo_or_path` 直接指向 LeRobot checkpoint 目录，
+当前 Serve：`model.repo_or_path` 直接指向 LeRobot checkpoint 目录，
 从 `config.json` 与 `policy_preprocessor.json` / `policy_postprocessor.json` 及其引用的
 步骤 safetensors 读取结构、shape 与归一化统计；策略权重从 `model.safetensors` 导入；
-启动时校验执行 contract，再用完整 runner 预热。模型代码保留在各自策略目录，
-加载入口属于策略模块，不经过通用序列化层。
+SmolVLA 另读 checkpoint 内 `vlm/` 的模型配置与 tokenizer。启动时校验执行 contract，
+再用完整 runner 预热。模型代码保留在各自策略目录，加载入口属于策略模块，
+不经过通用序列化层。
 
 训练恢复 checkpoint 尚未实现。未来若实现，优化器、训练进度、采样器和 RNG 等状态
 由训练执行器定义；部署 artifact 不包含 episode cache。数据统计、模型参数与调用缓存
@@ -98,7 +99,11 @@ ACTION 的 `server_durations.queue` 从回调接收时刻计到 worker 内 predi
 
 部署配置负责通用 schema、semantics、执行和网络约束；ACT 支持的固定 state/image/action 特征由 ACT 模块的纯校验函数维护，策略构建在读取权重和预热之前校验，并在最终通告合约上复用。checkpoint 数值不变量在构造模块前校验，归一化统计在预热前校验；不合法输入返回启动错误。
 
-`model.policy=zero|act|smolvla|pi05` 选择实现。当前只有 zero 可启动；模型策略返回明确的未实现错误，等待直接加载 LeRobot checkpoint 的 Serve 落地。`model.repo_or_path` 将指向 LeRobot checkpoint 目录；`model.device=auto|flex|metal` 显式选择 Burn 后端。预测与执行步数将从 checkpoint 的 `chunk_size` / `n_action_steps` 读取，`execution.n_action_steps` 可限制执行片段；zero 的步数在示例中显式声明。配置中不支持的字段或取值在启动时拒绝。
+`model.policy=zero|act|smolvla|pi05|cosmos3_edge` 选择实现。`deployment::load` 按策略分派：
+ACT、SmolVLA、π₀.₅ 分别导入自己的权重与 processor；zero 不加载模型；cosmos3_edge 返回未实现错误。
+`model.repo_or_path` 指向 LeRobot checkpoint 目录；`model.device=auto|flex|metal` 显式选择 Burn 后端。
+预测与执行步数来自 checkpoint 的 `chunk_size` / `n_action_steps`，`execution.n_action_steps`
+可限制执行片段；zero 的步数在示例中显式声明。配置中不支持的字段或取值在启动时拒绝。
 
 | profile | state | 相机 | action | action_interval | semantics |
 |---|---|---|---|---|---|

@@ -336,7 +336,9 @@ impl ActPolicyConfig {
         &self,
         device: &Device,
     ) -> anyhow::Result<(ActPolicy, Pipeline, Pipeline, Vec<String>)> {
-        let stats = NormStats::load(&self.path.join("model.safetensors"))?;
+        let stats_path = self.path.join("model.safetensors");
+        let stats = NormStats::load(&stats_path)
+            .with_context(|| format!("reading ACT statistics from {}", stats_path.display()))?;
         let (policy, unused) = self.import_lerobot(device)?;
         let (pre, post) = stats.into_pipelines(policy.cfg.chunk_size)?;
         Ok((policy, pre, post, unused))

@@ -308,9 +308,9 @@ fn validate_steps(pre: &ImportedPipeline, post: &ImportedPipeline) -> Result<()>
     }
     let rename: RenameConfig =
         serde_json::from_value(pre.steps[0].config.clone()).context("parsing rename processor")?;
-    ensure!(
-        rename.rename_map.is_empty(),
-        "non-empty rename_map is unsupported; deployment features must use checkpoint names directly"
+    tracing::debug!(
+        count = rename.rename_map.len(),
+        "ignoring LeRobot observation rename map"
     );
     ensure!(
         pre.steps[1]

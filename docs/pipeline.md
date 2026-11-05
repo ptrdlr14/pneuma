@@ -54,7 +54,7 @@ canonical 动作。当前 ACT / SmolVLA 模型接口仍只实现单样本预测�
 LeRobot processor JSON 与步骤统计由各策略的加载入口在启动时翻译成同一套 `Step`。
 保存格式、bpk 产物和 `pneuma convert` 在 `native-format-convert` 分支维护。
 
-Serve 重做完成后，加载入口将直接读取 LeRobot checkpoint 中的 processor 配置、
+当前加载入口直接读取 LeRobot checkpoint 中的 processor 配置、
 归一化统计与权重；pipeline 定义不进入持久化格式。
 
 ## 验证

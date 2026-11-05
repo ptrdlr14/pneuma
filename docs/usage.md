@@ -23,23 +23,24 @@ cargo run -- serve --config=examples/so101.toml \
   --listen=tcp/127.0.0.1:7555
 ```
 
-本分支正在重做 Serve，模型策略尚不能启动。ACT、SmolVLA、π₀.₅ 的配置模板保留在
-`examples/`，但 `model.policy` 选择这些值会返回启动错误。原生格式转换与
-LeRobot ↔ Pneuma 互操作在 `native-format-convert` 分支维护。
+`serve` 直接加载本地 LeRobot checkpoint 目录。`act`、`smolvla`、`pi05` 已接入；
+`cosmos3_edge` 返回明确错误。原生格式转换与 LeRobot ↔ Pneuma 互操作在
+`native-format-convert` 分支维护。
 
 ## 配置与命令行
 
 `model`、`execution`、`zenoh` 字段分组及 `features`、`action_feature` 命名与 LeRobot 对齐。
-Pneuma 扩展 `model.policy=zero|act|smolvla|pi05`；当前只有 `zero` 可启动，
-其余取值会明确报错。`model.repo_or_path` 将改为直接指向 LeRobot checkpoint 目录。
+Pneuma 扩展 `model.policy=zero|act|smolvla|pi05|cosmos3_edge`；`zero`、`act`、
+`smolvla`、`pi05` 可启动，`cosmos3_edge` 会明确报错。
+`model.repo_or_path` 指向 LeRobot checkpoint 目录。
 `model.device=auto|flex|metal|cuda|cuda:N` 对应 Burn 后端，三个后端始终编译进二进制。
 `auto` 按 CUDA → Metal → … 顺序挑选，也接受 `BURN_DEVICE` 环境变量。
 `cuda` 由后端自选卡号，`cuda:N` 指定第 N 号卡（同 PyTorch 写法，例如 `cuda:0`）。
 卡号越界不会静默回退到 CPU：CubeCL 在首次使用该设备时报错。
 无 CUDA 运行时的机器上，`auto` 会选到其它已编译后端。
-ACT 与 SmolVLA 的预测步数与默认执行步数将来自 LeRobot checkpoint 的
+ACT 与 SmolVLA 的预测步数与默认执行步数来自 LeRobot checkpoint 的
 `chunk_size` 与 `n_action_steps`，`execution.n_action_steps` 可覆盖执行步数；
-π₀.₅ 采用同一规则。这些加载路径在 Serve 重做完成前不可用。
+π₀.₅ 采用同一规则。
 zero 要求显式声明 `execution.prediction_steps`。`execution.warmup_calls` 默认为 2。
 [so101.toml](../examples/so101.toml) 为 zero 零动作协议冒烟，
 [aloha_sim.toml](../examples/aloha_sim.toml) 为 14 维 ACT 仿真合约模板，

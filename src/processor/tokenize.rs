@@ -26,7 +26,11 @@ pub(super) fn load(
 ) -> Result<Prepared> {
     let files = ["tokenizer.json", "tokenizer_config.json"]
         .into_iter()
-        .map(|name| Ok((name.to_string(), std::fs::read(dir.join(name))?)))
+        .map(|name| {
+            std::fs::read(dir.join(name))
+                .with_context(|| format!("reading tokenizer resource {}", dir.join(name).display()))
+                .map(|bytes| (name.to_string(), bytes))
+        })
         .collect::<Result<BTreeMap<_, _>>>()?;
     from_files(files, max_length, padding, padding_side)
 }

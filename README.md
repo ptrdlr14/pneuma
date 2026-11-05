@@ -8,9 +8,9 @@ LeRobot 提供训练、数据和仿真生态，Pneuma 负责接收观测并返�
 
 Pneuma（πνεῦμα）意为“气息”：策略赋予身体行动。
 
-> 项目处于早期开发阶段，接口与协议仍可能变化。本分支正在重做 Serve：
-> 模型策略将直接加载 LeRobot checkpoint。当前可运行的策略只有返回全零动作的
-> `zero`，用于协议验证。模型实现仍保留在代码中，但启动路径暂不可用。
+> 项目处于早期开发阶段，接口与协议仍可能变化。`serve` 直接加载 LeRobot checkpoint 目录：
+> `act`、`smolvla`、`pi05` 已接入，`cosmos3_edge` 尚未实现。另有返回全零动作的
+> `zero` 后端，用于协议验证。
 
 ## 快速开始
 
@@ -26,10 +26,20 @@ pneuma serve --config=examples/so101.toml
 
 ### 模型策略
 
-本分支正在重做 Serve：目标为直接加载 LeRobot checkpoint 目录，不再经过原生格式转换。
-在此之前，`model.policy` 只能使用 `zero`；`act`、`smolvla`、`pi05` 会返回启动错误。
+`serve` 直接加载本地 LeRobot checkpoint 目录，不经过中间格式：
 
-原生 bpk 产物与 LeRobot ↔ Pneuma 转换保存在 `native-format-convert` 分支。
+```sh
+pneuma serve --config=examples/aloha_sim.toml \
+  --checkpoint=/absolute/path/to/lerobot-checkpoint \
+  --device=flex
+```
+
+`--device` 可选 `auto`、`flex`、`metal` 或 `cuda[:N]`。
+ACT、SmolVLA 与 π₀.₅ 各自读取 `config.json`、processor 配置、统计量和
+`model.safetensors`，随后校验部署合约并预热。SmolVLA 还需要 checkpoint 内
+`vlm/` 子目录的模型配置与 tokenizer。Cosmos3 返回明确错误。
+
+原生 bpk 产物与 LeRobot ↔ Pneuma 双向转换保存在 `native-format-convert` 分支。
 
 配置由 TOML 定义，CLI 可覆盖常用启动选项。查看全部命令行参数：
 
