@@ -1,6 +1,8 @@
 [package]
 name = "pneuma"
 version = "0.1.0"
+description = "基于 Rust 与 Burn 的机器人策略推理运行时。"
+license = "MIT"
 edition = "2024"
 
 [dependencies]

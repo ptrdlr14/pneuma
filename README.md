@@ -12,7 +12,28 @@ Pneuma（πνεῦμα）意为“气息”：策略赋予身体行动。
 > `act`、`smolvla`、`pi05` 已接入，`cosmos3_edge` 尚未实现。另有返回全零动作的
 > `zero` 后端，用于协议验证。
 
-## 快速开始
+## 目录
+
+- [安装](#安装)
+- [用法](#用法)
+- [文档](#文档)
+- [贡献](#贡献)
+- [许可证](#许可证)
+
+## 安装
+
+需要满足 `Cargo.toml` 要求的 Rust 工具链。从源码构建：
+
+```sh
+git clone https://github.com/ptrdlr14/pneuma.git
+cd pneuma
+cargo build --release
+```
+
+产物为 `target/release/pneuma`，可加入 `PATH`。flex、metal、cuda 三个后端始终编译进二进制，
+运行时用 `--device` 或 `BURN_DEVICE` 选择。
+
+## 用法
 
 ### 启动协议验证服务
 
@@ -24,7 +45,7 @@ pneuma serve --config=examples/so101.toml
 返回全零动作块，用于验证客户端连接和会话流程。保持服务运行后，可按
 [接入指南](docs/usage.md#无硬件协议冒烟)运行 Python 客户端冒烟。
 
-### 模型策略
+### 加载模型策略
 
 `serve` 直接加载本地 LeRobot checkpoint 目录，不经过中间格式：
 
@@ -41,6 +62,8 @@ ACT、SmolVLA 与 π₀.₅ 各自读取 `config.json`、processor 配置、统�
 
 原生 bpk 产物与 LeRobot ↔ Pneuma 双向转换保存在 `native-format-convert` 分支。
 
+### 命令行
+
 配置由 TOML 定义，CLI 可覆盖常用启动选项。查看全部命令行参数：
 
 ```sh
@@ -56,5 +79,14 @@ pneuma --help
 | [cosmos3_edge 评估](docs/cosmos3.md) | 未实现；权重结构、差异与推进顺序 |
 | [通用 pipeline](docs/pipeline.md) | 训练/推理数据转换、梯度与执行语义 |
 | [策略全景与进度](docs/policies.md) | LeRobot 策略清单、依赖关系与 Pneuma 实现状态 |
-| [设计快照](DESIGN.md) | 架构边界、运行时选择与开发路线 |
 | [配置示例](examples/) | SO-101 zero、ALOHA ACT 与 SmolVLA LIBERO 部署合约 |
+
+## 贡献
+
+1. 问题、建议与缺陷请提交到 [GitHub Issues](https://github.com/ptrdlr14/pneuma/issues)。
+2. 接受 Pull Request。提交前运行 `cargo test` 与 `cargo clippy`。
+3. 修改 README 时遵守 standard-readme 结构，见 [.claude/rules/readme.md](.claude/rules/readme.md)。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 ptrdlr14
