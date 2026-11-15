@@ -1,6 +1,6 @@
 # LeRobot 策略全景与 Pneuma 进度
 
-[返回 README](../README.md) · [设计快照](../DESIGN.md) · [通用 pipeline](pipeline.md)
+[返回 README](../README.md) · [通用 pipeline](pipeline.md)
 
 本文记录 LeRobot 当前的策略清单、每个策略的基本形态，以及 Pneuma 已实现的部分。
 事实对齐 LeRobot main @ `f9e9d739e`（2026-10-22），来源 `src/lerobot/policies/`。

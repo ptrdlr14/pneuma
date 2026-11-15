@@ -1,12 +1,12 @@
 # 协议与支持范围
 
-[返回 README](../README.md) · [运行与接入](usage.md) · [设计快照](../DESIGN.md)
+[返回 README](../README.md) · [运行与接入](usage.md)
 
 Pneuma 实现 LeRobot **remote-inference v1** 协议（Zenoh + MessagePack），通过官方
 `RemoteClient` 接收观测并返回动作块。
 
 协议事实对齐 LeRobot main @ `f9e9d739e`（2026-10-22）：`src/lerobot/remote_inference/`
-与 `src/lerobot/inference/contracts.py`。边界与路线决策见 [DESIGN.md](../DESIGN.md)（开发期可推翻快照）。
+与 `src/lerobot/inference/contracts.py`。
 
 ## 会话消息流
 

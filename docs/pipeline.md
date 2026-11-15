@@ -1,6 +1,6 @@
 # 通用 processor pipeline
 
-[返回 README](../README.md) · [设计边界](../DESIGN.md)
+[返回 README](../README.md)
 
 Pneuma 以一套有序数据转换服务模型推理和后续训练。ACT 的旧权重归一化缓冲、
 SmolVLA 的 LeRobot processor JSON 在加载时导入同一套步骤，运行时不再保留模型专用预处理路径。
