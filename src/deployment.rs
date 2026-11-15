@@ -188,9 +188,27 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
                 execution,
             })
         }
+        PolicyKind::Diffusion => {
+            let (pre, post) =
+                policy::diffusion::import_pipelines(path, &cfg.features, &cfg.action_feature)?;
+            let device = device.clone();
+            let (policy, unused) =
+                policy::diffusion::DiffusionPolicy::import_lerobot(path, &device)?;
+            trace_unused(&unused);
+            let (prediction, execution) = policy.horizon();
+            let device = policy.device();
+            Ok(Loaded {
+                policy: Box::new(policy),
+                pre,
+                post,
+                device,
+                prediction,
+                execution,
+            })
+        }
         PolicyKind::Cosmos3Edge => {
             anyhow::bail!(
-                "cosmos3_edge serving is not implemented; use act, smolvla, pi05 or vqbet"
+                "cosmos3_edge serving is not implemented; use act, smolvla, pi05, vqbet or diffusion"
             )
         }
     }

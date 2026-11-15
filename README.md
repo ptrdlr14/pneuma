@@ -9,7 +9,7 @@ LeRobot 提供训练、数据和仿真生态，Pneuma 负责接收观测并返�
 Pneuma（πνεῦμα）意为“气息”：策略赋予身体行动。
 
 > 项目处于早期开发阶段，接口与协议仍可能变化。`serve` 直接加载 LeRobot checkpoint 目录：
-> `act`、`smolvla`、`pi05`、`vqbet` 已接入，`cosmos3_edge` 尚未实现。另有返回全零动作的
+> `act`、`smolvla`、`pi05`、`vqbet`、`diffusion` 已接入，`cosmos3_edge` 尚未实现。另有返回全零动作的
 > `zero` 后端，用于协议验证。
 
 ## 目录
@@ -67,10 +67,10 @@ pneuma serve --config=examples/aloha_sim.toml \
 `--device` 可选 `auto`、`flex`、`metal` 或 `cuda[:N]`；`metal` 与 `cuda` 须在构建时启用。
 未编译的后端会返回带 `--features` 提示的错误。
 `--dtype` 可选 `f32` 或 `bf16`，默认 `f32`；`bf16` 把权重与激活的内存减半。
-ACT、SmolVLA、π₀.₅ 与 VQ-BeT 各自读取 `config.json`、processor 配置、统计量和
+ACT、SmolVLA、π₀.₅、VQ-BeT 与 Diffusion Policy 各自读取 `config.json`、processor 配置、统计量和
 `model.safetensors`，随后校验部署合约并预热。SmolVLA 还需要 checkpoint 内
-`vlm/` 子目录的模型配置与 tokenizer。VQ-BeT 的旧版 checkpoint 需先运行
-`scripts/migrate_vqbet_checkpoint.py`。Cosmos3 返回明确错误。
+`vlm/` 子目录的模型配置与 tokenizer。VQ-BeT 与 Diffusion Policy 的旧版 checkpoint 需先运行
+`scripts/migrate_vqbet_checkpoint.py` 或 `scripts/migrate_diffusion_checkpoint.py`。Cosmos3 返回明确错误。
 
 原生 bpk 产物与 LeRobot ↔ Pneuma 双向转换保存在 `native-format-convert` 分支。
 
@@ -91,7 +91,7 @@ pneuma --help
 | [cosmos3_edge 评估](docs/cosmos3.md) | 未实现；权重结构、差异与推进顺序 |
 | [通用 pipeline](docs/pipeline.md) | 训练/推理数据转换、梯度与执行语义 |
 | [策略全景与进度](docs/policies.md) | LeRobot 策略清单、依赖关系与 Pneuma 实现状态 |
-| [配置示例](examples/) | SO-101 zero、ALOHA ACT 与 SmolVLA LIBERO 部署合约 |
+| [配置示例](examples/) | SO-101 zero、ALOHA ACT、SmolVLA LIBERO 与 PushT VQ-BeT / Diffusion 部署合约 |
 
 ## 贡献
 

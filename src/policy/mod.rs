@@ -2,6 +2,7 @@
 
 pub mod act;
 pub mod cosmos3;
+pub mod diffusion;
 pub mod pi05;
 pub mod smolvla;
 pub mod vqbet;
@@ -49,17 +50,19 @@ pub enum PolicyKind {
     Smolvla,
     Pi05,
     Vqbet,
+    Diffusion,
     Cosmos3Edge,
 }
 
 impl PolicyKind {
     /// 全部取值，供字符串解析与命令行帮助枚举。
-    pub const ALL: [PolicyKind; 6] = [
+    pub const ALL: [PolicyKind; 7] = [
         PolicyKind::Zero,
         PolicyKind::Act,
         PolicyKind::Smolvla,
         PolicyKind::Pi05,
         PolicyKind::Vqbet,
+        PolicyKind::Diffusion,
         PolicyKind::Cosmos3Edge,
     ];
 
@@ -71,6 +74,7 @@ impl PolicyKind {
             PolicyKind::Smolvla => "smolvla",
             PolicyKind::Pi05 => "pi05",
             PolicyKind::Vqbet => "vqbet",
+            PolicyKind::Diffusion => "diffusion",
             PolicyKind::Cosmos3Edge => "cosmos3_edge",
         }
     }

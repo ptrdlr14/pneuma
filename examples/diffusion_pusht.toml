@@ -1,0 +1,38 @@
+# Diffusion Policy PushT 合约：对应 lerobot/diffusion_pusht 的 2 维 state、单相机与 2 维动作。
+# checkpoint 需先迁移为现代 processor 布局（见 docs/policies.md）。
+deployment = "pusht"
+semantics = "pusht-target-position-2d-v1"
+
+[model]
+policy = "diffusion"
+repo_or_path = "models/lerobot/diffusion_pusht_migrated"
+device = "auto"
+
+[execution]
+supported_modes = ["chunk"]
+action_fps = 10.0
+action_deadline_s = 60.0
+warmup_calls = 1
+
+[zenoh]
+mode = "peer"
+listen_endpoints = ["tcp/127.0.0.1:7447"]
+
+[[features]]
+name = "observation.state"
+shape = [2]
+dtype = "float32"
+semantics = "pusht-agent-position-2d-v1"
+
+[[features]]
+name = "observation.image"
+shape = [96, 96, 3]
+dtype = "uint8"
+kind = "rgb"
+semantics = "pusht-topdown-rgb-v1"
+
+[action_feature]
+name = "action"
+shape = [2]
+dtype = "float32"
+semantics = "pusht-target-position-2d-v1"

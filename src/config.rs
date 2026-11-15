@@ -268,6 +268,7 @@ impl ServerConfig {
             | PolicyKind::Smolvla
             | PolicyKind::Pi05
             | PolicyKind::Vqbet
+            | PolicyKind::Diffusion
             | PolicyKind::Cosmos3Edge => {
                 ensure!(
                     !self.model.repo_or_path.as_os_str().is_empty(),

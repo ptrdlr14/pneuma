@@ -12,7 +12,7 @@
 flowchart TD
     subgraph own["自包含：权重全在 checkpoint 内"]
         act["act<br/>ResNet18 + Transformer"]
-        diffusion["diffusion<br/>ResNet18 + U-Net + DDIM"]
+        diffusion["diffusion<br/>ResNet18 + U-Net + DDPM"]
         tdmpc["tdmpc<br/>CNN 编码器 + MPPI"]
         vqbet["vqbet<br/>ResNet18 + VQ-BeT"]
         smolvla["smolvla<br/>SmolVLM2 + flow matching"]
@@ -45,7 +45,7 @@ flowchart TD
 | `smolvla` | SmolVLA，VLM + 动作专家 | 多视角 RGB + state + 语言 | flow matching，Euler | SmolVLM2-500M 资源目录 | **907 MB** | **已实现** |
 | `tdmpc` | TD-MPC，隐空间模型预测控制 | 1 路方形 RGB + state（单步） | MPPI / CEM 规划 | 无 | **22 MB** | 未开始 |
 | `vqbet` | VQ-BeT，离散动作码本 | 单视角 RGB + state（5 步观测） | VQ 码本 + GPT 式解码 | 可选 ResNet18 ImageNet | **158 MB** | **已实现** |
-| `diffusion` | Diffusion Policy | 多视角 RGB + state（2 步观测） | DDIM 去噪 | 可选 ResNet18 ImageNet | **1.05 GB** | 未开始 |
+| `diffusion` | Diffusion Policy | 多视角 RGB + state（2 步观测） | DDIM / DDPM 去噪 | 可选 ResNet18 ImageNet | **1.05 GB** | **已实现** |
 | `multi_task_dit` | 多任务 DiT | 2 步观测 + 语言 | DiT 去噪 | CLIP ViT-B/16（598 MB） | **0.88 GB** | 未开始 |
 | `xvla` | XVLA，soft prompt + 动作 hub | 多视角 RGB + state + 语言 | flow matching / 离散 | Florence-2（3.1 GB）+ BART（1.0 GB） | **3.52 GB** | 未开始 |
 | `pi0` | π₀，Gemma + flow matching 专家 | 多视角 RGB + state + 语言 | flow matching | PaliGemma-3B（11.7 GB） | **7.0 / 14.0 GB** | 未开始 |
@@ -86,7 +86,7 @@ Pneuma 的能力广播里有 `rtc_horizon` 字段，当前固定为 0。
 | `lerobot/smolvla_base` / `lerobot/smolvla_libero` | 906.7 MB | 已实现；两者同大小 |
 | `alexandersoare/tdmpc_pusht_keypoints` | 21.5 MB | 官方 hub 上无 `lerobot/tdmpc*`，此为上野社区权重 |
 | `lerobot/vqbet_pusht` | 158.2 MB | 旧布局；需用 `scripts/migrate_vqbet_checkpoint.py` 迁移 |
-| `lerobot/diffusion_pusht` | 1050.9 MB | `diffusion_pusht_keypoints` 为 995.1 MB |
+| `lerobot/diffusion_pusht` | 1050.9 MB | 已实现；旧布局，需用 `scripts/migrate_diffusion_checkpoint.py` 迁移 |
 | `naavox/multitask-dit` | 883.9 MB | 官方 hub 无 `lerobot/multi_task_dit*`，plus CLIP ViT-B/16 598.6 MB |
 | `lerobot/xvla-base` / `lerobot/xvla-libero` | 3519.1 MB | Florence-2 3.1 GB + BART 1.0 GB 另计 |
 | `lerobot/pi0_libero_finetuned_v044` | 7.0 GB | 微调版；`lerobot/pi0_base` 为 14.0 GB |
@@ -111,21 +111,21 @@ Pneuma 的能力广播里有 `rtc_horizon` 字段，当前固定为 0。
 ```mermaid
 flowchart LR
     t1["1 GB 以下<br/>tdmpc 22 MB<br/>vqbet 158 MB<br/>multi_task_dit 884 MB"]
-    t2["1 GB 档<br/>act 207 MB（已实现）<br/>smolvla 907 MB（已实现）<br/>diffusion 1.05 GB"]
+    t2["1 GB 档<br/>act 207 MB（已实现）<br/>smolvla 907 MB（已实现）<br/>diffusion 1.05 GB（已实现）"]
     t3["3–8 GB<br/>xvla 3.5 · vla_jepa 6.2<br/>pi0 7.0 · lawam 7.2<br/>pi05 7.5 · groot/eo1 7.6<br/>wall_oss_05 8.3"]
     t4["≥ 9 GB<br/>cosmos3_edge 9.1 · lingbot_va 10.2<br/>dm05 10.3 · g05 11.4 · pi0_fast 11.7<br/>molmoact2 21.8 · flux3 25.4<br/>lingbot_vla_v2 25.5 · fastwam 26.2<br/>cosmos3_nano 32.9"]
     t1 --> t2 --> t3 --> t4
     t3 -.->|"另需外部 VLM<br/>4.9–11.7 GB"| vlm["PaliGemma / Qwen2.5-VL<br/>Cosmos-Reason2-2B 等"]
 ```
 
-按 checkpoint 权重大小升序执行。已实现的 `act`、`smolvla`、`pi05`、`vqbet` 不再排期，表中保留行用于对照。
+按 checkpoint 权重大小升序执行。已实现的 `act`、`smolvla`、`pi05`、`vqbet`、`diffusion` 不再排期，表中保留行用于对照。
 
 | 顺序 | 策略 | 权重 | 前置条件 | Pneuma |
 |---:|---|---:|---|---|
 | 1 | `tdmpc` | 22 MB | 无官方 LeRobot 权重；MPPI 规划循环 | 未开始 |
 | 2 | `vqbet` | 158 MB | 5 步观测 + 码本缓存 | 已实现 |
 | 3 | `multi_task_dit` | 884 MB | + CLIP 599 MB；2 步观测 | 未开始 |
-| 4 | `diffusion` | 1.05 GB | 2 步观测队列 | 未开始 |
+| 4 | `diffusion` | 1.05 GB | 2 步观测队列 | 已实现 |
 | 5 | `xvla` | 3.52 GB | + Florence-2 3.1 GB + BART 1.0 GB | 未开始 |
 | 6 | `vla_jepa` | 6.2 GB | + Qwen3-VL + V-JEPA2 | 未开始 |
 | 7 | `pi0` | 7.0 GB | + PaliGemma 11.7 GB | 未开始 |
@@ -161,11 +161,11 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 
 ## Pneuma 已实现部分
 
-`policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`pi05`、`vqbet`、`cosmos3_edge`。
+`policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`。
 部署配置的 `policy`、命令行 `--policy` 都用这一个枚举，字符串形式由 `as_str()` 给出。
 其中 `zero` 返回全零动作块，只用于协议与会话冒烟。
 
-`main` 的 `serve` 直接加载 LeRobot checkpoint：`act`、`smolvla`、`pi05`、`vqbet` 可用，
+`main` 的 `serve` 直接加载 LeRobot checkpoint：`act`、`smolvla`、`pi05`、`vqbet`、`diffusion` 可用，
 `cosmos3_edge` 返回明确错误。每个策略在 `deployment::load` 中选择自己的加载入口，
 共同部分只保留 `PolicyRunner` 组装。
 原生 bpk checkpoint 与 `pneuma convert` 已移到 `native-format-convert` 分支。
@@ -217,6 +217,23 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
   `scripts/migrate_vqbet_checkpoint.py` 拆出归一化统计量并移除旧 buffer。
   官方迁移脚本在当前 `VQBeTConfig` 上保存失败，因此由本仓脚本完成等价转换。
 
+### Diffusion Policy（`src/policy/diffusion/`）
+
+- 结构：`vision.rs` 为 torchvision ResNet18 的 GroupNorm 变体加 SpatialSoftmax，
+  `unet.rs` 为 1D 条件 U-Net（FiLM 调制、Conv1d 残差块、时间步嵌入），
+  `scheduler.rs` 为 DDPM 调度器。
+- 权重：`DiffusionPolicy::import_lerobot` 去除 `diffusion.` 前缀，并映射 ResNet 的
+  `Sequential` 编号与 U-Net 的 `down_modules` / `up_modules` 序号；未参与推理的
+  BN bias 等留在 `unused`。
+- 观测：单相机、2 步历史。策略内部维护历史队列，首个观测重复填满，之后滑动一步；
+  会话 reset 与预热结束后清空。
+- 推理：epsilon 预测，`squaredcos_cap_v2` beta 表，100 步 DDPM，每步重新采样噪声，
+  裁剪范围 1；噪声固定时逐步结果与官方一致。
+- 约束：只支持共享 RGB 编码器、`resnet18` + `use_group_norm=true`、
+  `DDPM` + `epsilon` + `squaredcos_cap_v2`；`resize_shape` 明确拒绝。
+- checkpoint：`lerobot/diffusion_pusht` 是旧布局，需先运行
+  `scripts/migrate_diffusion_checkpoint.py` 拆出归一化统计量并移除旧 buffer。
+
 ### Cosmos3 Edge（`src/policy/cosmos3/`）
 
 - 结构：`net.rs` 为 MoT 主干，`text.rs` 与 `vision.rs` 为文本塔和视觉塔，
@@ -249,7 +266,7 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
    多步观测历史（diffusion / vqbet / multi_task_dit 的 `n_obs_steps`）、
    TD-MPC 的规划状态都需要先决定状态放在 `Policy` 内还是进 `Batch`；
    当前协议能力广播声明 `current_observation_only=true`。
-   VQ-BeT 已用 `Policy::reset` 加内部观测队列实现，其他多步策略可复用同一模式。
+   VQ-BeT 与 Diffusion Policy 已用 `Policy::reset` 加内部观测队列实现，其他多步策略可复用同一模式。
 4. **新的处理步骤能进 `Step`**：目前只有表里的十二种。
    Tokenize 依赖本地 tokenizer 资源；VLM 策略的多模态 prompt 模板、
    FAST 离散动作 tokenizer 都还不在其中。
@@ -257,7 +274,7 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 按这个顺序筛选后，实现顺序按 checkpoint 权重大小升序执行，见上节。
 自包含且权重最小的三个是 `tdmpc`（22 MB）、`vqbet`（158 MB）、`diffusion`（1.05 GB）。
 三者都有观测队列或规划状态：`diffusion` 是 2 步队列，`vqbet` 是 5 步加码本选择，
-`tdmpc` 的 MPPI 是循环采样。`vqbet` 已实现，`tdmpc` 没有官方 LeRobot 权重，
+`tdmpc` 的 MPPI 是循环采样。`vqbet` 与 `diffusion` 已实现，`tdmpc` 没有官方 LeRobot 权重，
 需先确定参照 checkpoint。
 
 外部 VLM 策略的总成本由外部权重决定，且要先完成外部权重的本地化与 Burn 实现。

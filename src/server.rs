@@ -238,6 +238,9 @@ impl Server {
                 crate::policy::PolicyKind::Vqbet => {
                     format!("pneuma-vqbet:{}", self.cfg.model.repo_or_path.display())
                 }
+                crate::policy::PolicyKind::Diffusion => {
+                    format!("pneuma-diffusion:{}", self.cfg.model.repo_or_path.display())
+                }
                 crate::policy::PolicyKind::Cosmos3Edge => {
                     format!(
                         "pneuma-cosmos3-edge:{}",
