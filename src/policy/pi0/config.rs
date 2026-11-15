@@ -11,14 +11,14 @@ use serde::{
 
 /// 特征形状沿用 checkpoint 的 CHW / 向量约定。
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub(super) struct PolicyFeature {
+pub(crate) struct PolicyFeature {
     #[serde(rename = "type")]
     pub feature_type: String,
     pub shape: Vec<usize>,
 }
 
 // 不经过 serde_json::Value，避免启用 preserve_order 前相机顺序被排序。
-pub(super) fn ordered_features<'de, D>(
+pub(crate) fn ordered_features<'de, D>(
     deserializer: D,
 ) -> std::result::Result<Vec<(String, PolicyFeature)>, D::Error>
 where
@@ -249,7 +249,7 @@ impl Pi0Config {
     }
 }
 
-pub(super) fn is_empty_camera(name: &str) -> bool {
+pub(crate) fn is_empty_camera(name: &str) -> bool {
     name.starts_with("observation.images.empty_camera_")
 }
 

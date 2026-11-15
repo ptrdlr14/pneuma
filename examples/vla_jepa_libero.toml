@@ -1,0 +1,45 @@
+# VLA-JEPA LIBERO 合约：双视角 224×224 RGB、8 维 state 与 7 维动作。
+# checkpoint 的 `qwen/` 需放 Qwen3-VL-2B-Instruct 的 config.json 与 tokenizer.json。
+deployment = "libero"
+semantics = "libero-dual-view-8state-7action-v1"
+
+[model]
+policy = "vla_jepa"
+repo_or_path = "models/lerobot/VLA-JEPA-LIBERO"
+device = "auto"
+
+[execution]
+supported_modes = ["chunk"]
+action_fps = 10.0
+action_deadline_s = 600.0
+warmup_calls = 1
+
+[zenoh]
+mode = "peer"
+listen_endpoints = ["tcp/127.0.0.1:7448"]
+
+[[features]]
+name = "observation.images.image"
+shape = [224, 224, 3]
+dtype = "uint8"
+kind = "rgb"
+semantics = "libero-agentview-rgb-v1"
+
+[[features]]
+name = "observation.images.image2"
+shape = [224, 224, 3]
+dtype = "uint8"
+kind = "rgb"
+semantics = "libero-wrist-rgb-v1"
+
+[[features]]
+name = "observation.state"
+shape = [8]
+dtype = "float32"
+semantics = "libero-joint-state-8d-v1"
+
+[action_feature]
+name = "action"
+shape = [7]
+dtype = "float32"
+semantics = "libero-eef-action-7d-v1"

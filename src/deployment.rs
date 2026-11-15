@@ -224,6 +224,24 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
                 execution,
             })
         }
+        PolicyKind::VlaJepa => {
+            let (policy, pre, post, unused) = policy::vla_jepa::VlaJepaPolicyConfig::new()
+                .path(path)
+                .device(device.clone())
+                .build()
+                .import_configured(&cfg.features, &cfg.action_feature)?;
+            trace_unused(&unused);
+            let (prediction, execution) = policy.horizon();
+            let device = policy.device();
+            Ok(Loaded {
+                policy: Box::new(policy),
+                pre,
+                post,
+                device,
+                prediction,
+                execution,
+            })
+        }
         PolicyKind::Vqbet => {
             // 先校验 processor 布局：旧 checkpoint 在这里失败，不必先花时间加载权重。
             let (pre, post) =

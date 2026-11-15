@@ -25,14 +25,14 @@ cargo run -- serve --config=examples/so101.toml \
   --listen=tcp/127.0.0.1:7555
 ```
 
-`serve` 直接加载本地 LeRobot checkpoint 目录。`act`、`smolvla`、`pi0`、`pi0_fast`、`pi05`、`vqbet`、`diffusion` 与
-`cosmos3_edge` 已接入；`tdmpc` 的模型与处理器已接入，但没有官方权重可验证。
+`serve` 直接加载本地 LeRobot checkpoint 目录。`act`、`smolvla`、`pi0`、`pi0_fast`、`pi05`、`vqbet`、`diffusion`、
+`cosmos3_edge` 与 `vla_jepa` 已接入；`tdmpc` 的模型与处理器已接入，但没有官方权重可验证。
 原生格式转换与 LeRobot ↔ Pneuma 互操作在 `native-format-convert` 分支维护。
 
 ## 配置与命令行
 
 `model`、`execution`、`zenoh` 字段分组及 `features`、`action_feature` 命名与 LeRobot 对齐。
-Pneuma 扩展 `model.policy=zero|act|smolvla|tdmpc|pi0|pi0_fast|pi05|vqbet|diffusion|cosmos3_edge`。
+Pneuma 扩展 `model.policy=zero|act|smolvla|tdmpc|pi0|pi0_fast|pi05|vqbet|diffusion|cosmos3_edge|vla_jepa`。
 除 `tdmpc` 外均有可加载的 checkpoint；`tdmpc` 需要带 processor JSON 的现代布局。
 `model.repo_or_path` 指向 LeRobot checkpoint 目录。
 `model.dtype=f32|bf16` 选择推理精度，默认 `f32`。`bf16` 把权重与激活的内存减半；
@@ -55,8 +55,9 @@ zero 要求显式声明 `execution.prediction_steps`。`execution.warmup_calls` 
 [vqbet_pusht.toml](../examples/vqbet_pusht.toml)、
 [diffusion_pusht.toml](../examples/diffusion_pusht.toml)、
 [pi0_libero.toml](../examples/pi0_libero.toml)、
-[pi0_fast_libero.toml](../examples/pi0_fast_libero.toml) 与
-[cosmos3_edge.toml](../examples/cosmos3_edge.toml) 为对应策略的合约模板。
+[pi0_fast_libero.toml](../examples/pi0_fast_libero.toml)、
+[cosmos3_edge.toml](../examples/cosmos3_edge.toml) 与
+[vla_jepa_libero.toml](../examples/vla_jepa_libero.toml) 为对应策略的合约模板。
 π₀ 与 π₀-FAST 的 checkpoint 需在 `vlm/` 子目录放入 PaliGemma 分词器文件；π₀-FAST 还需要把
 FAST 动作分词器放入 `fast_tokenizer/`。ModelScope 的 `lerobot/pi0fast-libero` 快照不含这两个
 分词器，需要从 HF 另取。

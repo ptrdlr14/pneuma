@@ -1,6 +1,6 @@
 //! Burn 原生 π₀：PaliGemma 前缀、Gemma 动作专家与 flow-matching Euler 推理。
 
-mod config;
+pub(crate) mod config;
 pub mod fast;
 mod gemma;
 mod model;

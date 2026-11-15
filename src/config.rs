@@ -270,6 +270,7 @@ impl ServerConfig {
             | PolicyKind::Pi0
             | PolicyKind::Pi0Fast
             | PolicyKind::Pi05
+            | PolicyKind::VlaJepa
             | PolicyKind::Vqbet
             | PolicyKind::Diffusion
             | PolicyKind::Cosmos3Edge => {

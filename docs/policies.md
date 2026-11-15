@@ -53,7 +53,7 @@ flowchart TD
 | `groot` | GR00T N1.7 | 多视角 RGB + state + 语言 | DiT 流匹配 | Cosmos-Reason2-2B（4.9 GB，需 `base_model_path`） | **7.6 GB** | 未开始 |
 | `wall_oss_05` | Wall-OSS-0.5（4B） | 多视角 RGB + state + 语言 | flow matching | Qwen2.5-VL（7.5 GB） | **8.3 GB** | 未开始 |
 | `eo1` | EO-1 | 多视角 RGB + state + 语言 | flow matching | Qwen2.5-VL | **7.6 GB** | 未开始 |
-| `vla_jepa` | VLA-JEPA | 视频 + state + 语言 | DiT 流匹配 | Qwen3-VL + V-JEPA2 | **6.2 GB** | 未开始 |
+| `vla_jepa` | VLA-JEPA | 多视角 RGB + state + 语言 | DiT 流匹配 | Qwen3-VL-2B（4.25 GB）；V-JEPA2 权重在 checkpoint 内，推理不用 | **6.2 GB** | **已实现** |
 | `lawam` | LaWAM，潜世界模型 | 多视角 RGB + state | 潜空间策略 | Qwen3-VL-2B | **7.2 GB** | 未开始 |
 | `pi0_fast` | π₀-FAST，离散动作 token 自回归 | 多视角 RGB + state + 语言 | FAST 自回归解码 | PaliGemma-3B + FAST tokenizer | **11.7 GB** | **已实现** |
 | `lingbot_va` | LingBot-VA，视频-动作世界模型 | 视频 + state + 语言 | 自回归视频+动作 | Wan2.2（VAE/UMT5） | **10.2 GB** | 未开始 |
@@ -93,7 +93,7 @@ Pneuma 的能力广播里有 `rtc_horizon` 字段，当前固定为 0。
 | `lerobot/pi05_libero_finetuned_v044` | 7.5 GB | 微调版；`lerobot/pi05_base` 为 14.5 GB |
 | `aractingi/groot-libero-lerobot` | 7.6 GB | 官方 hub 无 `lerobot/groot*`；`nvidia/GR00T-N1.7-3B` 为 6.9 GB（2 分片） |
 | `lerobot/eo1-base` | 7.6 GB | |
-| `lerobot/VLA-JEPA-LIBERO` | 6.2 GB | |
+| `lerobot/VLA-JEPA-LIBERO` | 6.2 GB | 已实现；另放 Qwen3-VL-2B 到 checkpoint 的 `qwen/` |
 | `jialei02/lawam-libero-sft-lerobot` | 7.2 GB | |
 | `lerobot/pi0fast-base` | 11.7 GB | 无归一化统计 |
 | `lerobot/pi0fast-libero` | 7.73 GB | 已实现；带统计；FAST 分词器不在 ModelScope |
@@ -119,7 +119,7 @@ flowchart LR
     t3 -.->|"另需外部 VLM<br/>4.9–11.7 GB"| vlm["PaliGemma / Qwen2.5-VL<br/>Cosmos-Reason2-2B 等"]
 ```
 
-按 checkpoint 权重大小升序执行。已实现的 `act`、`smolvla`、`pi0`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge` 不再排期，表中保留行用于对照。
+按 checkpoint 权重大小升序执行。已实现的 `act`、`smolvla`、`pi0`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`、`vla_jepa` 不再排期，表中保留行用于对照。
 
 | 顺序 | 策略 | 权重 | 前置条件 | Pneuma |
 |---:|---|---:|---|---|
@@ -128,7 +128,7 @@ flowchart LR
 | 3 | `multi_task_dit` | 884 MB | + CLIP 599 MB；2 步观测 | 未开始 |
 | 4 | `diffusion` | 1.05 GB | 2 步观测队列 | 已实现 |
 | 5 | `xvla` | 3.52 GB | + Florence-2 3.1 GB + BART 1.0 GB | 未开始 |
-| 6 | `vla_jepa` | 6.2 GB | + Qwen3-VL + V-JEPA2 | 未开始 |
+| 6 | `vla_jepa` | 6.2 GB | + Qwen3-VL-2B 4.25 GB；V-JEPA2 权重在 checkpoint 内，推理不用 | 已实现 |
 | 7 | `pi0` | 7.0 GB | v044 checkpoint 自包含；需本地 PaliGemma 分词器 | 已实现 |
 | 8 | `lawam` | 7.2 GB | + Qwen3-VL-2B | 未开始 |
 | 9 | `groot` | 7.6 GB | + Cosmos-Reason2-2B 4.9 GB | 未开始 |
@@ -162,12 +162,12 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 
 ## Pneuma 已实现部分
 
-`policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`tdmpc`、`pi0`、`pi0_fast`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`。
+`policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`tdmpc`、`pi0`、`pi0_fast`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`、`vla_jepa`。
 部署配置的 `policy`、命令行 `--policy` 都用这一个枚举，字符串形式由 `as_str()` 给出。
 其中 `zero` 返回全零动作块，只用于协议与会话冒烟。
 
 `main` 的 `serve` 直接加载 LeRobot checkpoint：`act`、`smolvla`、`pi0`、`pi0_fast`、`pi05`、`vqbet`、
-`diffusion` 与 `cosmos3_edge` 可用。每个策略在 `deployment::load` 中选择自己的加载入口，
+`diffusion`、`cosmos3_edge` 与 `vla_jepa` 可用。每个策略在 `deployment::load` 中选择自己的加载入口，
 共同部分只保留 `PolicyRunner` 组装。
 原生 bpk checkpoint 与 `pneuma convert` 已移到 `native-format-convert` 分支。
 
@@ -233,6 +233,25 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
   10 步动作块 70 个值最大差 0，反归一化后最大差 0。
   官方的 token 映射按 HF `vocab_size`（不含 added tokens，257152）计算；用含 added tokens
   的 257153 会整体偏移一个 token。
+
+### VLA-JEPA（`src/policy/vla_jepa/`）
+
+- 结构：`qwen.rs` 为 Qwen3-VL-2B（Conv3d 分块嵌入、24 层视觉塔与 3 个 deepstack merger、
+  28 层 M-RoPE 文本塔），`action.rs` 为 DiT-B 动作头（16 层交叉/自注意力交替），
+  `processing.rs` 导入 processor JSON。checkpoint 内的 V-JEPA2 世界模型只用于训练。
+- 权重：`PyTorchToBurnAdapter` 后重映射 `model.`、`qwen.model.model.`、`action_model.`；
+  `video_encoder`、`video_predictor` 与 `lm_head` 留在 `unused`（embed 与 lm_head 绑定）。
+  checkpoint 的 `qwen/` 放 Qwen3-VL-2B 的 `config.json` 与 `tokenizer.json`。
+- 提示词：`<|im_start|>user\n` 后每图插入 `<|vision_start|>`、64 个 `<|image_pad|>`、`<|vision_end|>`，
+  再拼接任务文本；文本塔输出取最后一个解码层的 RMSNorm 之前结果。
+- 推理：4 步 Euler flow matching，时间桶为 `floor(step/4×1000)`；state 经 ReLU 编码器进入
+  DiT 序列；动作先裁剪到 `[-1,1]`，按配置做夹爪二值化，再按 MIN_MAX 反归一化。
+- 图像：224×224 输入经 `smart_resize` 到 256×256，使用 torchvision 抗锯齿双三次
+  （`a=-0.5`，权重归一化）。
+- 数值：与官方 `VLAJEPAPolicy` 参照比较；state、position_ids 精确，`pixel_values` 最大差
+  4.8e-7，last_hidden 1.6e-2，embodied 5.8e-4，动作与反归一化动作 7.5e-7。
+  last_hidden 的重尾来自模型自身的 f32 噪声：参照 f32 与 f64 本身相差 1.4e-2。
+  RoPE 逆频率必须保持 f32；取整到 bf16 会让动作差升到 6e-4。
 
 ### TD-MPC（`src/policy/tdmpc/`）
 

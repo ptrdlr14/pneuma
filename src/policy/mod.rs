@@ -7,6 +7,7 @@ pub mod pi0;
 pub mod pi05;
 pub mod smolvla;
 pub mod tdmpc;
+pub mod vla_jepa;
 pub mod vqbet;
 pub mod zero;
 
@@ -68,6 +69,7 @@ pub enum PolicyKind {
     Pi0,
     Pi0Fast,
     Pi05,
+    VlaJepa,
     Vqbet,
     Diffusion,
     Cosmos3Edge,
@@ -75,7 +77,7 @@ pub enum PolicyKind {
 
 impl PolicyKind {
     /// 全部取值，供字符串解析与命令行帮助枚举。
-    pub const ALL: [PolicyKind; 10] = [
+    pub const ALL: [PolicyKind; 11] = [
         PolicyKind::Zero,
         PolicyKind::Act,
         PolicyKind::Smolvla,
@@ -83,6 +85,7 @@ impl PolicyKind {
         PolicyKind::Pi0,
         PolicyKind::Pi0Fast,
         PolicyKind::Pi05,
+        PolicyKind::VlaJepa,
         PolicyKind::Vqbet,
         PolicyKind::Diffusion,
         PolicyKind::Cosmos3Edge,
@@ -98,6 +101,7 @@ impl PolicyKind {
             PolicyKind::Pi0 => "pi0",
             PolicyKind::Pi0Fast => "pi0_fast",
             PolicyKind::Pi05 => "pi05",
+            PolicyKind::VlaJepa => "vla_jepa",
             PolicyKind::Vqbet => "vqbet",
             PolicyKind::Diffusion => "diffusion",
             PolicyKind::Cosmos3Edge => "cosmos3_edge",

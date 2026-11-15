@@ -54,6 +54,12 @@ pub enum Step {
         width: usize,
     },
     Newline,
+    /// VLA-JEPA 的动作后处理：把夹爪维二值化为 `1 - 2 * (x > threshold)`。
+    GripperBinarize {
+        key: String,
+        dim: usize,
+        threshold: f32,
+    },
     /// π₀.₅ / π₀-FAST 风格提示词：`Task: {task}, State: {bins};\n`，
     /// 再由 `action_prefix` 决定是否追加 `Action: `。
     Prompt {
@@ -254,6 +260,27 @@ impl Step {
                     .context("missing feature dimension")? = Some(*width);
             }
             Self::Newline => {}
+            Self::GripperBinarize {
+                key,
+                dim,
+                threshold,
+            } => {
+                ensure!(threshold.is_finite(), "gripper threshold must be finite");
+                let field = field_mut(schema, key)?;
+                ensure!(
+                    field.dtype == DType::F32
+                        && field.layout == Layout::Flat
+                        && field.shape.len() == 3,
+                    "gripper binarize requires a batched f32 action"
+                );
+                let width = field
+                    .shape
+                    .last()
+                    .copied()
+                    .flatten()
+                    .context("gripper action width is unknown")?;
+                ensure!(*dim < width, "gripper dim is outside the action width");
+            }
             Self::Prompt {
                 state_key,
                 bins,

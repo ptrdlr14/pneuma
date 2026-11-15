@@ -1,5 +1,5 @@
 use anyhow::{Context as _, Result, bail, ensure};
-use burn::tensor::{DType, Tensor, TensorData};
+use burn::tensor::{DType, Tensor, TensorData, s};
 
 use super::{Batch, Context, Data, Step, data::element_count};
 
@@ -28,6 +28,11 @@ pub(super) fn run(
                 }
             }
         }
+        Step::GripperBinarize {
+            key,
+            dim,
+            threshold,
+        } => gripper_binarize(batch, key, *dim, *threshold)?,
         Step::Prompt {
             state_key,
             bins,
@@ -247,6 +252,25 @@ fn cosmos3_caption(
             crate::policy::cosmos3::caption(task, canvas, fps, 0, chunk_size, use_state, view);
         *task = crate::policy::cosmos3::prompt_text(&caption);
     }
+    Ok(())
+}
+
+/// 把夹爪维映射为 `1 - 2 * (x > threshold)`，其余维保持不变。
+fn gripper_binarize(batch: &mut Batch, key: &str, dim: usize, threshold: f32) -> Result<()> {
+    let tensor = match batch.values.get(key) {
+        Some(Data::Float3(tensor)) => tensor.clone(),
+        Some(_) => bail!("gripper binarize requires a float3 tensor"),
+        None => bail!("missing field {key}"),
+    };
+    let [batch_size, steps, width] = tensor.dims();
+    ensure!(dim < width, "gripper dim is outside the action width");
+    let values = tensor.clone().slice(s![.., .., dim..dim + 1]);
+    let mask = values.clone().greater_elem(threshold);
+    let snapped = values.ones_like().mask_where(mask, values.zeros_like()) * -2.0 + 1.0;
+    let before = tensor.clone().slice(s![.., .., 0..dim]);
+    let after = tensor.slice(s![.., .., dim + 1..width]);
+    let output = Tensor::cat(vec![before, snapped, after], 2).reshape([batch_size, steps, width]);
+    batch.values.insert(key.to_string(), Data::Float3(output));
     Ok(())
 }
 

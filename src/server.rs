@@ -244,6 +244,9 @@ impl Server {
                 crate::policy::PolicyKind::Pi05 => {
                     format!("pneuma-pi05:{}", self.cfg.model.repo_or_path.display())
                 }
+                crate::policy::PolicyKind::VlaJepa => {
+                    format!("pneuma-vla-jepa:{}", self.cfg.model.repo_or_path.display())
+                }
                 crate::policy::PolicyKind::Vqbet => {
                     format!("pneuma-vqbet:{}", self.cfg.model.repo_or_path.display())
                 }
