@@ -4,6 +4,8 @@
 
 以下命令均在仓库根目录执行。Rust 工具链须满足 `Cargo.toml` 的 MSRV；
 构建与检查直接使用 `cargo build`、`cargo test`、`cargo clippy`。
+默认构建只含 `flex` CPU 后端；GPU 后端按目标显式启用：
+`--features cuda`（Linux，需 CUDA toolkit）或 `--features metal`（macOS）。
 
 ## 启动服务
 
@@ -23,18 +25,22 @@ cargo run -- serve --config=examples/so101.toml \
   --listen=tcp/127.0.0.1:7555
 ```
 
-`serve` 直接加载本地 LeRobot checkpoint 目录。`act`、`smolvla`、`pi05` 已接入；
+`serve` 直接加载本地 LeRobot checkpoint 目录。`act`、`smolvla`、`pi05`、`vqbet` 已接入；
 `cosmos3_edge` 返回明确错误。原生格式转换与 LeRobot ↔ Pneuma 互操作在
 `native-format-convert` 分支维护。
 
 ## 配置与命令行
 
 `model`、`execution`、`zenoh` 字段分组及 `features`、`action_feature` 命名与 LeRobot 对齐。
-Pneuma 扩展 `model.policy=zero|act|smolvla|pi05|cosmos3_edge`；`zero`、`act`、
-`smolvla`、`pi05` 可启动，`cosmos3_edge` 会明确报错。
+Pneuma 扩展 `model.policy=zero|act|smolvla|pi05|vqbet|cosmos3_edge`；`zero`、`act`、
+`smolvla`、`pi05`、`vqbet` 可启动，`cosmos3_edge` 会明确报错。
 `model.repo_or_path` 指向 LeRobot checkpoint 目录。
-`model.device=auto|flex|metal|cuda|cuda:N` 对应 Burn 后端，三个后端始终编译进二进制。
-`auto` 按 CUDA → Metal → … 顺序挑选，也接受 `BURN_DEVICE` 环境变量。
+`model.dtype=f32|bf16` 选择推理精度，默认 `f32`。`bf16` 把权重与激活的内存减半；
+模型参数、常量与输入共用同一 dtype，pipeline 仍按 f32 运行。
+`bf16` 需要后端支持：flex 已支持，CUDA 需要安装 CUDA toolkit（提供 `nvvm/libdevice/libdevice.10.bc`）。
+`model.device=auto|flex|metal|cuda|cuda:N` 对应 Burn 后端；可用项由构建特性决定，默认只有 `flex`。
+未编译的后端返回带 `--features cuda` 或 `--features metal` 提示的错误。
+`auto` 在已编译后端中按 GPU 优先顺序挑选，也接受 `BURN_DEVICE` 环境变量。
 `cuda` 由后端自选卡号，`cuda:N` 指定第 N 号卡（同 PyTorch 写法，例如 `cuda:0`）。
 卡号越界不会静默回退到 CPU：CubeCL 在首次使用该设备时报错。
 无 CUDA 运行时的机器上，`auto` 会选到其它已编译后端。
@@ -44,8 +50,11 @@ ACT 与 SmolVLA 的预测步数与默认执行步数来自 LeRobot checkpoint �
 zero 要求显式声明 `execution.prediction_steps`。`execution.warmup_calls` 默认为 2。
 [so101.toml](../examples/so101.toml) 为 zero 零动作协议冒烟，
 [aloha_sim.toml](../examples/aloha_sim.toml) 为 14 维 ACT 仿真合约模板，
-[smolvla_libero.toml](../examples/smolvla_libero.toml) 与
-[pi05_libero.toml](../examples/pi05_libero.toml) 为对应策略的合约模板。
+[smolvla_libero.toml](../examples/smolvla_libero.toml)、
+[pi05_libero.toml](../examples/pi05_libero.toml) 与
+[vqbet_pusht.toml](../examples/vqbet_pusht.toml) 为对应策略的合约模板。
+VQ-BeT 的 `lerobot/vqbet_pusht` 是旧布局，需先运行
+`scripts/migrate_vqbet_checkpoint.py` 生成带 processor JSON 的目录。
 路径相对进程工作目录解析，含空格的路径应给整个 CLI 参数加 shell 引号。
 
 `zenoh.config_file` 可指定 JSON5 安全配置底座（TLS、证书、ACL），
@@ -53,8 +62,9 @@ zero 要求显式声明 `execution.prediction_steps`。`execution.warmup_calls` 
 包括空数组；multicast/gossip 侦察关闭，连通性只靠显式 endpoints。
 
 CLI 使用常规长选项，不接受 `--model.device` 等点号参数。完整 schema、semantics、
-部署名称和安全配置在 TOML 中修改。常用选项为 `--checkpoint`、`--device`、`--policy`、
-`--action-fps`、`--action-steps`、`--prediction-steps`、`--warmup-calls` 和 `--zenoh-mode`。
+部署名称和安全配置在 TOML 中修改。常用选项为 `--checkpoint`、`--device`、`--dtype`、
+`--policy`、`--action-fps`、`--action-steps`、`--prediction-steps`、`--warmup-calls` 和
+`--zenoh-mode`。
 `--listen`、`--connect` 可重复使用，出现时替换对应的整个地址列表；未提供则保留文件值。
 `--clear-listen`、`--clear-connect` 清空对应列表，分别与 `--listen`、`--connect` 互斥。
 例如将 peer 部署临时切到 client：

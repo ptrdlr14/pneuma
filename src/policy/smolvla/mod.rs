@@ -11,7 +11,7 @@ use anyhow::{Context, Result, ensure};
 use burn::module::Module;
 use burn::nn::{Linear, LinearConfig};
 use burn::tensor::activation::silu;
-use burn::tensor::{DType, Device, Distribution, Int, Tensor, TensorData};
+use burn::tensor::{Device, Distribution, Int, Tensor, TensorData};
 use burn_store::{
     FloatCastAdapter, ModuleAdapter, ModuleSnapshot, PyTorchToBurnAdapter, SafetensorsStore,
 };
@@ -194,7 +194,7 @@ impl SmolVlaFlowMatching {
             .map(|x| x.sin() as f32)
             .chain(angles.iter().map(|x| x.cos() as f32))
             .collect();
-        Tensor::<3>::from_data(TensorData::new(time, [1, 1, self.expert_dim]), device).expand([
+        crate::policy::float_tensor::<3>(time, [1, 1, self.expert_dim], device).expand([
             1,
             cfg.chunk_size,
             self.expert_dim,
@@ -361,7 +361,10 @@ impl SmolVlaPolicyConfig {
     pub fn import_lerobot(&self, device: &Device) -> Result<(SmolVlaPolicy, Vec<String>)> {
         let mut policy = self.init(device)?;
         let mut store = SafetensorsStore::from_file(self.path.join("model.safetensors"))
-            .with_from_adapter(PyTorchToBurnAdapter.chain(FloatCastAdapter::to(DType::F32)))
+            .with_from_adapter(
+                PyTorchToBurnAdapter
+                    .chain(FloatCastAdapter::to(crate::policy::model_dtype(device))),
+            )
             .with_key_remapping(r"^model\.", "")
             .allow_partial(true);
         let applied = policy
@@ -401,6 +404,7 @@ impl Policy for SmolVlaPolicy {
             state.dims() == [1, self.cfg.max_state_dim],
             "SmolVLA requires one prepared state sample"
         );
+        let state = crate::policy::to_model_dtype(state, &self.device);
         let tokens = match batch.take("observation.language.tokens")? {
             Data::Int2(tokens) => {
                 ensure!(tokens.dims()[0] == 1, "SmolVLA requires one task sample");
@@ -427,7 +431,7 @@ impl Policy for SmolVlaPolicy {
                     image.dims()[0] == 1,
                     "SmolVLA requires one prepared image sample"
                 );
-                Ok(image)
+                Ok(crate::policy::to_model_dtype(image, &self.device))
             })
             .collect::<Result<Vec<_>>>()?;
         let noise = Tensor::random(
@@ -439,8 +443,163 @@ impl Policy for SmolVlaPolicy {
             .model
             .sample(images, &tokens, &valid, state, noise, &self.cfg);
         Ok(Batch {
-            values: [("action".into(), Data::Float3(action))].into(),
+            values: [(
+                "action".into(),
+                Data::Float3(action.cast(burn::tensor::DType::F32)),
+            )]
+            .into(),
             ..Batch::default()
         })
+    }
+}
+
+#[cfg(test)]
+mod reference {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn read_f32(dir: &Path, name: &str) -> Vec<f32> {
+        let path = dir.join(format!("{name}.bin"));
+        let bytes = std::fs::read(&path)
+            .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|value| f32::from_le_bytes(*value))
+            .collect()
+    }
+
+    fn load<const D: usize>(
+        root: &Path,
+        manifest: &serde_json::Value,
+        name: &str,
+        device: &Device,
+    ) -> Tensor<D> {
+        let shape: Vec<usize> = manifest["tensors"][name]["shape"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{name}: missing shape in manifest"))
+            .iter()
+            .map(|value| value.as_u64().expect("shape is integer") as usize)
+            .collect();
+        Tensor::from_data(TensorData::new(read_f32(root, name), shape), device)
+    }
+
+    fn compare<const D: usize>(name: &str, got: Tensor<D>, want: &[f32], tolerance: f32) {
+        let got = got.into_data().try_to_vec::<f32>().expect("float tensor");
+        assert_eq!(got.len(), want.len(), "{name}: length");
+        let max = got
+            .iter()
+            .zip(want)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        let mean = got
+            .iter()
+            .zip(want)
+            .map(|(a, b)| (a - b).abs())
+            .sum::<f32>()
+            / got.len() as f32;
+        println!(
+            "{name}: max {max:.3e} mean {mean:.3e} over {} values",
+            got.len()
+        );
+        assert!(
+            max <= tolerance,
+            "{name} differs by {max:.3e} > {tolerance:.1e}"
+        );
+    }
+
+    /// 与 LeRobot CPU/F32 参照比较视觉塔、connector、前缀缓存与最终动作。
+    #[test]
+    #[ignore = "需要 LeRobot 参照；PNEUMA_SMOLVLA_REF=<dump_smolvla_reference.py 输出目录>"]
+    fn matches_lerobot_reference() {
+        let root = PathBuf::from(std::env::var("PNEUMA_SMOLVLA_REF").expect("PNEUMA_SMOLVLA_REF"));
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join("manifest.json")).expect("manifest"))
+                .expect("manifest json");
+        let checkpoint = root.join(manifest["checkpoint"].as_str().expect("checkpoint"));
+        let vlm_path = PathBuf::from(manifest["vlm_path"].as_str().expect("vlm_path"));
+        let device = Device::flex();
+        let (policy, unused) = SmolVlaPolicyConfig::new()
+            .path(checkpoint)
+            .vlm_path(vlm_path)
+            .build()
+            .import_lerobot(&device)
+            .expect("loading SmolVLA");
+        println!("unused weight keys: {unused:?}");
+
+        let image: Tensor<4> = load(&root, &manifest, "image_prepared_0", &device);
+        let hidden = policy
+            .model
+            .vlm_with_expert
+            .vlm
+            .model
+            .vision_model
+            .forward(image);
+        compare(
+            "vision_hidden",
+            hidden.clone(),
+            &read_f32(&root, "vision_hidden"),
+            5e-4,
+        );
+        let connected = policy
+            .model
+            .vlm_with_expert
+            .vlm
+            .model
+            .connector
+            .forward(hidden);
+        compare("connector", connected, &read_f32(&root, "connector"), 5e-4);
+
+        let images = vec![
+            load::<4>(&root, &manifest, "image_prepared_0", &device),
+            load::<4>(&root, &manifest, "image_prepared_1", &device),
+        ];
+        let state: Tensor<2> = load(&root, &manifest, "state_padded", &device);
+        let tokens: Vec<i64> = read_f32(&root, "tokens")
+            .into_iter()
+            .map(|value| value as i64)
+            .collect();
+        let valid: Vec<bool> = read_f32(&root, "token_mask")
+            .into_iter()
+            .map(|value| value != 0.0)
+            .collect();
+        let noise: Tensor<3> = load(&root, &manifest, "noise", &device);
+
+        let (prefix, _) =
+            policy
+                .model
+                .prefix(images.clone(), &tokens, &valid, state.clone(), &policy.cfg);
+        assert_eq!(prefix.len(), 16, "prefix layer count");
+        for (index, layer) in prefix.iter().enumerate() {
+            compare(
+                &format!("prefix_key_{index}"),
+                layer.key.clone(),
+                &read_f32(&root, &format!("prefix_key_{index}")),
+                1e-4,
+            );
+            compare(
+                &format!("prefix_value_{index}"),
+                layer.value.clone(),
+                &read_f32(&root, &format!("prefix_value_{index}")),
+                1e-4,
+            );
+        }
+
+        let actions = policy
+            .model
+            .sample(images, &tokens, &valid, state, noise, &policy.cfg);
+        compare(
+            "actions_normalized",
+            actions.clone().slice([0..1, 0..50, 0..7]),
+            &read_f32(&root, "actions_normalized"),
+            1e-5,
+        );
+        compare(
+            "actions_padded",
+            actions,
+            &read_f32(&root, "actions_padded"),
+            1e-5,
+        );
     }
 }

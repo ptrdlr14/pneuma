@@ -5,12 +5,17 @@ description = "基于 Rust 与 Burn 的机器人策略推理运行时。"
 license = "MIT"
 edition = "2024"
 
+[features]
+# flex 始终可用作 CPU 回退；GPU 后端按构建目标显式启用。
+cuda = ["burn/cuda"]
+metal = ["burn/metal"]
+
 [dependencies]
 anyhow = "1.0.104"
 bon = "3.10.3"
-# flex = 纯 Rust CPU；metal = Apple GPU；cuda = NVIDIA，始终编译进二进制。
-# 运行时用 `--device` 或 BURN_DEVICE 选择：auto 按 CUDA → Metal → ROCm → … 顺序挑。
-burn = { version = "0.22.0-pre.3", default-features = false, features = ["std", "flex", "metal", "cuda", "autodiff"] }
+# 后端由 Cargo feature 编译进二进制；运行时用 `--device` 或 BURN_DEVICE
+# 在已编译后端中选择，auto 按 GPU 优先、flex 兜底的顺序挑。
+burn = { version = "0.22.0-pre.3", default-features = false, features = ["std", "flex"] }
 burn-store = { version = "0.22.0-pre.3", default-features = false, features = ["std", "safetensors", "memmap"] }
 clap = { version = "4.6.7", features = ["derive"] }
 rmp-serde = "1.3.1"
@@ -26,3 +31,7 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.0", features = ["v4"] }
 zenoh = "1.10.1"
+
+[dev-dependencies]
+# 测试构造 autodiff 张量以验证导出边界；发布构建不包含 autodiff。
+burn = { version = "0.22.0-pre.3", default-features = false, features = ["autodiff"] }

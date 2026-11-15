@@ -75,8 +75,8 @@ impl MRope {
         }
         let shape = [1, seq, self.head_dim];
         (
-            Tensor::from_data(TensorData::new(cos, shape), device),
-            Tensor::from_data(TensorData::new(sin, shape), device),
+            crate::policy::float_tensor(cos, shape, device),
+            crate::policy::float_tensor(sin, shape, device),
         )
     }
 }

@@ -6,7 +6,7 @@ use burn::module::{Module, Param};
 use burn::nn::{Linear, LinearConfig};
 use burn::tensor::activation::{relu, softmax};
 use burn::tensor::module::layer_norm;
-use burn::tensor::{Device, Tensor, TensorData, s};
+use burn::tensor::{Device, Tensor, s};
 
 /// torch `LayerNorm`（biased variance，eps=1e-5）。
 ///
@@ -21,8 +21,16 @@ pub struct LayerNorm {
 impl LayerNorm {
     pub fn init(dim: usize, device: &Device) -> Self {
         Self {
-            weight: Param::from_data(TensorData::new(vec![1.0f32; dim], [dim]), device),
-            bias: Param::from_data(TensorData::new(vec![0.0f32; dim], [dim]), device),
+            weight: Param::from_tensor(crate::policy::float_tensor(
+                vec![1.0f32; dim],
+                [dim],
+                device,
+            )),
+            bias: Param::from_tensor(crate::policy::float_tensor(
+                vec![0.0f32; dim],
+                [dim],
+                device,
+            )),
         }
     }
 
@@ -222,7 +230,7 @@ impl ACTDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use burn::tensor::Tolerance;
+    use burn::tensor::{TensorData, Tolerance};
 
     /// self-attention 复用一次融合投影，结果必须与通用路径一致。
     #[test]

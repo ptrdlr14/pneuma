@@ -163,6 +163,8 @@ impl Cosmos3Policy {
             Data::Float2(state) => state,
             _ => anyhow::bail!("cosmos3 requires a float state vector"),
         };
+        let canvas = crate::policy::to_model_dtype(canvas, &device);
+        let state = crate::policy::to_model_dtype(state, &device);
         let tokens: Vec<i64> = match batch.take("observation.language.tokens")? {
             Data::Int2(tokens) => tokens.into_data().iter::<i64>().collect(),
             _ => anyhow::bail!("cosmos3 requires prepared integer tokens"),
@@ -214,6 +216,10 @@ impl Cosmos3Policy {
                 &device,
             ),
         });
+        let noise = FlowState {
+            video: crate::policy::to_model_dtype(noise.video, &device),
+            actions: crate::policy::to_model_dtype(noise.actions, &device),
+        };
         let start = self
             .runtime
             .add_noise(&FlowState { video, actions }, &noise, &plan, &device);
@@ -253,9 +259,10 @@ impl Cosmos3Policy {
                 .slice([0..1, 0..action_count, 0..self.action_dim])
         };
         batch.values.clear();
-        batch
-            .values
-            .insert("action".into(), Data::Float3(predicted));
+        batch.values.insert(
+            "action".into(),
+            Data::Float3(predicted.cast(burn::tensor::DType::F32)),
+        );
         Ok(batch)
     }
 }

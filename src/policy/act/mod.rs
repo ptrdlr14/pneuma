@@ -350,7 +350,10 @@ impl ActPolicyConfig {
         let mut policy = self.init(device)?;
         let dir = self.path.display();
 
-        let mut store = lerobot_import_store(&self.path.join("model.safetensors"));
+        let mut store = lerobot_import_store(
+            &self.path.join("model.safetensors"),
+            crate::policy::model_dtype(device),
+        );
         let applied = policy
             .model
             .load_from(&mut store)
@@ -380,12 +383,14 @@ impl ActPolicy {
     }
 }
 
-fn lerobot_import_store(path: &std::path::Path) -> burn_store::SafetensorsStore {
+fn lerobot_import_store(
+    path: &std::path::Path,
+    dtype: burn::tensor::DType,
+) -> burn_store::SafetensorsStore {
     use burn_store::ModuleAdapter;
     burn_store::SafetensorsStore::from_file(path)
         .with_from_adapter(
-            burn_store::PyTorchToBurnAdapter
-                .chain(burn_store::FloatCastAdapter::to(burn::tensor::DType::F32)),
+            burn_store::PyTorchToBurnAdapter.chain(burn_store::FloatCastAdapter::to(dtype)),
         )
         .with_key_remapping(r"^model\.", "")
         .with_key_remapping(r"(^|\.)in_proj_weight$", "${1}in_proj.weight")
@@ -425,9 +430,16 @@ impl Policy for ActPolicy {
             image.dims() == [1, 3, 480, 640],
             "ACT requires image [1,3,480,640]"
         );
+        let device = state.device();
+        let state = crate::policy::to_model_dtype(state, &device);
+        let image = crate::policy::to_model_dtype(image, &device);
         let action = self.model.forward(state, image, self.cfg.latent_dim);
         Ok(Batch {
-            values: [("action".into(), Data::Float3(action))].into(),
+            values: [(
+                "action".into(),
+                Data::Float3(action.cast(burn::tensor::DType::F32)),
+            )]
+            .into(),
             tasks: batch.tasks,
         })
     }

@@ -9,7 +9,7 @@ LeRobot 提供训练、数据和仿真生态，Pneuma 负责接收观测并返�
 Pneuma（πνεῦμα）意为“气息”：策略赋予身体行动。
 
 > 项目处于早期开发阶段，接口与协议仍可能变化。`serve` 直接加载 LeRobot checkpoint 目录：
-> `act`、`smolvla`、`pi05` 已接入，`cosmos3_edge` 尚未实现。另有返回全零动作的
+> `act`、`smolvla`、`pi05`、`vqbet` 已接入，`cosmos3_edge` 尚未实现。另有返回全零动作的
 > `zero` 后端，用于协议验证。
 
 ## 目录
@@ -30,8 +30,17 @@ cd pneuma
 cargo build --release
 ```
 
-产物为 `target/release/pneuma`，可加入 `PATH`。flex、metal、cuda 三个后端始终编译进二进制，
-运行时用 `--device` 或 `BURN_DEVICE` 选择。
+产物为 `target/release/pneuma`，可加入 `PATH`。默认构建只含纯 Rust 的 `flex` CPU 后端。
+需要 GPU 时显式启用对应 feature：
+
+```sh
+# Linux + NVIDIA，需要 CUDA toolkit
+cargo build --release --features cuda
+# macOS
+cargo build --release --features metal
+```
+
+二进制只含已启用的后端。运行时用 `--device` 或 `BURN_DEVICE` 在已编译后端中选择。
 
 ## 用法
 
@@ -55,10 +64,13 @@ pneuma serve --config=examples/aloha_sim.toml \
   --device=flex
 ```
 
-`--device` 可选 `auto`、`flex`、`metal` 或 `cuda[:N]`。
-ACT、SmolVLA 与 π₀.₅ 各自读取 `config.json`、processor 配置、统计量和
+`--device` 可选 `auto`、`flex`、`metal` 或 `cuda[:N]`；`metal` 与 `cuda` 须在构建时启用。
+未编译的后端会返回带 `--features` 提示的错误。
+`--dtype` 可选 `f32` 或 `bf16`，默认 `f32`；`bf16` 把权重与激活的内存减半。
+ACT、SmolVLA、π₀.₅ 与 VQ-BeT 各自读取 `config.json`、processor 配置、统计量和
 `model.safetensors`，随后校验部署合约并预热。SmolVLA 还需要 checkpoint 内
-`vlm/` 子目录的模型配置与 tokenizer。Cosmos3 返回明确错误。
+`vlm/` 子目录的模型配置与 tokenizer。VQ-BeT 的旧版 checkpoint 需先运行
+`scripts/migrate_vqbet_checkpoint.py`。Cosmos3 返回明确错误。
 
 原生 bpk 产物与 LeRobot ↔ Pneuma 双向转换保存在 `native-format-convert` 分支。
 

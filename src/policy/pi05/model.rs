@@ -277,7 +277,7 @@ impl Pi05Net {
             .map(|x| x.sin())
             .chain(radians.iter().map(|x| x.cos()))
             .collect();
-        let embedding = Tensor::<2>::from_data(TensorData::new(values, [1, dim]), device);
+        let embedding = crate::policy::float_tensor(values, [1, dim], device);
         let hidden = silu(self.time_mlp_in.forward(embedding));
         silu(self.time_mlp_out.forward(hidden))
     }
@@ -315,7 +315,7 @@ fn rope(x: Tensor<4>, positions: &[usize]) -> Tensor<4> {
             })
         })
         .collect();
-    let angle = Tensor::<4>::from_data(TensorData::new(values, [1, 1, seq, half]), &x.device());
+    let angle = crate::policy::float_tensor(values, [1, 1, seq, half], &x.device());
     let (sin, cos) = (angle.clone().sin(), angle.cos());
     let first = x.clone().slice(s![.., .., .., ..half]);
     let second = x.slice(s![.., .., .., half..]);

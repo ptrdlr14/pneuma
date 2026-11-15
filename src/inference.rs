@@ -59,6 +59,11 @@ impl PolicyRunner {
         })
     }
 
+    /// 清除策略的跨请求状态；有状态策略在会话 reset 与预热后调用。
+    pub fn reset(&self) {
+        self.policy.reset();
+    }
+
     /// 完整预测验证通过后再截取，避免尾部坏值被执行片段掩盖。
     pub fn predict(&self, batch: Batch) -> Result<ActionChunk> {
         ensure!(

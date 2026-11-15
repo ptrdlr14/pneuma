@@ -72,10 +72,7 @@ impl SmolVlmTextRotaryConfig {
         for position in 0..self.max_sequence_length {
             radians.extend(denominators.iter().map(|d| position as f32 / d));
         }
-        let angles = Tensor::<2>::from_data(
-            TensorData::new(radians, [self.max_sequence_length, half]),
-            device,
-        );
+        let angles = crate::policy::float_tensor(radians, [self.max_sequence_length, half], device);
         SmolVlmTextRotary {
             cos: angles.clone().cos(),
             sin: angles.sin(),

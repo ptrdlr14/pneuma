@@ -7,7 +7,7 @@
 #![allow(dead_code)]
 
 use burn::module::Module;
-use burn::tensor::{DType, Device, Tensor};
+use burn::tensor::{Device, Tensor};
 
 use super::config::Cosmos3Config;
 use super::gen_embed::GenEmbeddings;
@@ -262,10 +262,7 @@ fn frame_mask(condition: &[bool], device: &Device) -> Tensor<5> {
         .iter()
         .map(|flag| if *flag { 0.0 } else { 1.0 })
         .collect();
-    Tensor::from_data(
-        burn::tensor::TensorData::new(values, [1, 1, condition.len(), 1, 1]),
-        device,
-    )
+    crate::policy::float_tensor(values, [1, 1, condition.len(), 1, 1], device)
 }
 
 /// `[1,T,1]` 的掩码：条件动作为 0，其余为 1。
@@ -274,10 +271,7 @@ fn token_mask(condition: &[bool], device: &Device) -> Tensor<3> {
         .iter()
         .map(|flag| if *flag { 0.0 } else { 1.0 })
         .collect();
-    Tensor::from_data(
-        burn::tensor::TensorData::new(values, [1, condition.len(), 1]),
-        device,
-    )
+    crate::policy::float_tensor(values, [1, condition.len(), 1], device)
 }
 
 fn interpolate(
@@ -366,7 +360,10 @@ impl Cosmos3Runtime {
         ensure!(file.is_file(), "missing {}", file.display());
         let mut runtime = Self::init(cfg, device);
         let mut store = SafetensorsStore::from_file(&file)
-            .with_from_adapter(PyTorchToBurnAdapter.chain(FloatCastAdapter::to(DType::F32)))
+            .with_from_adapter(
+                PyTorchToBurnAdapter
+                    .chain(FloatCastAdapter::to(crate::policy::model_dtype(device))),
+            )
             .with_key_remapping(
                 r"^model\.network\.mot_backbone\.model\.language_model\.",
                 "net.text.",
@@ -474,14 +471,10 @@ impl Cosmos3Runtime {
         let latents = self.vae.encode(pixels);
         let [_, z_dim, _, latent_h, latent_w] = latents.dims();
         anyhow::ensure!(z_dim == cfg.vae.z_dim, "VAE 输出通道数与配置不一致");
-        let mean = Tensor::<5>::from_data(
-            burn::tensor::TensorData::new(cfg.vae.latents_mean.clone(), [1, z_dim, 1, 1, 1]),
-            device,
-        );
-        let std = Tensor::<5>::from_data(
-            burn::tensor::TensorData::new(cfg.vae.latents_std.clone(), [1, z_dim, 1, 1, 1]),
-            device,
-        );
+        let mean =
+            crate::policy::float_tensor(cfg.vae.latents_mean.clone(), [1, z_dim, 1, 1, 1], device);
+        let std =
+            crate::policy::float_tensor(cfg.vae.latents_std.clone(), [1, z_dim, 1, 1, 1], device);
         let normalized = (latents - mean) / std;
         debug_assert_eq!(normalized.dims(), [1, z_dim, 1, latent_h, latent_w]);
         Ok(normalized)

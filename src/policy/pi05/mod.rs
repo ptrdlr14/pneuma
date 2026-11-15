@@ -9,7 +9,7 @@ mod vision;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use burn::tensor::{DType, Device, Distribution, Tensor};
+use burn::tensor::{Device, Distribution, Tensor};
 use burn_store::{
     FloatCastAdapter, ModuleAdapter, ModuleSnapshot, ModuleStore, PyTorchToBurnAdapter,
     SafetensorsStore,
@@ -90,7 +90,9 @@ impl Pi05PolicyConfig {
         policy.tied_embeddings =
             !names.contains(EMBEDDINGS) && !names.contains(&format!("model.{EMBEDDINGS}"));
         let mut store = SafetensorsStore::from_file(&weights)
-            .with_from_adapter(PyTorchToBurnAdapter.chain(FloatCastAdapter::to(DType::F32)))
+            .with_from_adapter(PyTorchToBurnAdapter.chain(FloatCastAdapter::to(
+                crate::policy::model_dtype(&self.device),
+            )))
             .allow_partial(true);
         if prefixed {
             store = store.with_key_remapping(r"^model\.", "");
@@ -179,7 +181,7 @@ impl Pi05Policy {
                 image.dims()[1] == 3,
                 "pi05 requires CHW camera input for {name}"
             );
-            images.push(image);
+            images.push(crate::policy::to_model_dtype(image, &self.device));
         }
         let noise = noise.unwrap_or_else(|| {
             Tensor::random(
@@ -188,11 +190,16 @@ impl Pi05Policy {
                 &self.device,
             )
         });
+        let noise = crate::policy::to_model_dtype(noise, &self.device);
         let action = self
             .model
             .sample(images, &tokens, &valid, noise, &self.cfg, &self.device)?;
         Ok(Batch {
-            values: [("action".into(), Data::Float3(action))].into(),
+            values: [(
+                "action".into(),
+                Data::Float3(action.cast(burn::tensor::DType::F32)),
+            )]
+            .into(),
             ..Batch::default()
         })
     }

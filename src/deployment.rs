@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use burn::prelude::Device;
 
 use crate::{
-    config::ServerConfig,
+    config::{ModelDType, ServerConfig},
     inference::PolicyRunner,
     policy::{self, Policy, PolicyKind, zero::ZeroActionPolicy},
     processor::{Batch, DType, Data, Field, Layout, Pipeline, Schema},
@@ -66,6 +66,8 @@ pub fn build(cfg: &ServerConfig) -> Result<(Arc<PolicyRunner>, Capabilities)> {
         runner.predict(zero_observation(cfg)?)?;
     }
     tracing::info!(elapsed = ?started.elapsed(), "pipeline warmup complete");
+    // 预热会写入有状态策略的观测历史，必须清空后才接受真实观测。
+    runner.reset();
     Ok((runner, caps))
 }
 
@@ -73,6 +75,8 @@ pub fn build(cfg: &ServerConfig) -> Result<(Arc<PolicyRunner>, Capabilities)> {
 /// 公共部分只有 `PolicyRunner` 的组装。
 fn load(cfg: &ServerConfig) -> Result<Loaded> {
     let path = &cfg.model.repo_or_path;
+    let mut device = cfg.model.device.clone();
+    configure_dtype(&mut device, cfg.model.dtype)?;
     match cfg.model.policy {
         PolicyKind::Zero => {
             let prediction = cfg
@@ -114,7 +118,7 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
         }
         PolicyKind::Act => {
             policy::act::validate_contract(&cfg.features, &cfg.action_feature)?;
-            let device = cfg.model.device.clone();
+            let device = device.clone();
             let (policy, pre, post, unused) = policy::act::ActPolicyConfig::builder()
                 .path(path)
                 .build()
@@ -131,7 +135,7 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
             })
         }
         PolicyKind::Smolvla => {
-            let device = cfg.model.device.clone();
+            let device = device.clone();
             let (policy, pre, post, unused) = policy::smolvla::SmolVlaPolicyConfig::new()
                 .path(path)
                 .build()
@@ -151,7 +155,7 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
         PolicyKind::Pi05 => {
             let (policy, pre, post, unused) = policy::pi05::Pi05PolicyConfig::new()
                 .path(path)
-                .device(cfg.model.device.clone())
+                .device(device.clone())
                 .build()
                 .import_configured(&cfg.features, &cfg.action_feature)?;
             trace_unused(&unused);
@@ -166,10 +170,41 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
                 execution,
             })
         }
+        PolicyKind::Vqbet => {
+            // 先校验 processor 布局：旧 checkpoint 在这里失败，不必先花时间加载权重。
+            let (pre, post) =
+                policy::vqbet::import_pipelines(path, &cfg.features, &cfg.action_feature)?;
+            let device = device.clone();
+            let (policy, unused) = policy::vqbet::VqbetPolicy::import_lerobot(path, &device)?;
+            trace_unused(&unused);
+            let (prediction, execution) = policy.horizon();
+            let device = policy.device();
+            Ok(Loaded {
+                policy: Box::new(policy),
+                pre,
+                post,
+                device,
+                prediction,
+                execution,
+            })
+        }
         PolicyKind::Cosmos3Edge => {
-            anyhow::bail!("cosmos3_edge serving is not implemented; use act, smolvla or pi05")
+            anyhow::bail!(
+                "cosmos3_edge serving is not implemented; use act, smolvla, pi05 or vqbet"
+            )
         }
     }
+}
+
+/// 在创建任何 tensor 之前设置设备默认浮点 dtype。Burn 的默认值只能初始化一次。
+fn configure_dtype(device: &mut Device, dtype: ModelDType) -> Result<()> {
+    let target = dtype.to_burn();
+    if policy::model_dtype(device) == target {
+        return Ok(());
+    }
+    device
+        .configure(burn::tensor::DeviceConfig::default().float_dtype(target))
+        .with_context(|| format!("configuring {dtype} device"))
 }
 
 fn trace_unused(unused: &[String]) {

@@ -4,15 +4,39 @@ pub mod act;
 pub mod cosmos3;
 pub mod pi05;
 pub mod smolvla;
+pub mod vqbet;
 pub mod zero;
 
 use std::fmt;
 use std::str::FromStr;
 
 use anyhow::{Context, Result};
+use burn::tensor::{DType, Device, Shape, Tensor, TensorData};
 use serde::{Deserialize, Serialize};
 
 use crate::processor::Batch;
+
+/// 设备当前的默认浮点 dtype。部署阶段按 `model.dtype` 配置；未配置时为后端默认值。
+pub fn model_dtype(device: &Device) -> DType {
+    device.settings().float_dtype.into()
+}
+
+/// 用 f32 主机数据构建设备 tensor，并按设备默认浮点 dtype 落盘。
+///
+/// 模型参数与常量必须保持同一 dtype。权重导入同样使用 [`model_dtype`]。
+pub fn float_tensor<const D: usize>(
+    values: Vec<f32>,
+    shape: impl Into<Shape>,
+    device: &Device,
+) -> Tensor<D> {
+    let tensor: Tensor<D> = Tensor::from_data(TensorData::new(values, shape), device);
+    tensor.cast(model_dtype(device))
+}
+
+/// 把管线产生的 f32 tensor 转成模型 dtype；输出侧再用 `cast(DType::F32)` 转回。
+pub fn to_model_dtype<const D: usize>(tensor: Tensor<D>, device: &Device) -> Tensor<D> {
+    tensor.cast(model_dtype(device))
+}
 
 /// 策略类型：部署配置的 `policy` 与 checkpoint 清单的 `policy_kind` 共用。
 ///
@@ -24,16 +48,18 @@ pub enum PolicyKind {
     Act,
     Smolvla,
     Pi05,
+    Vqbet,
     Cosmos3Edge,
 }
 
 impl PolicyKind {
     /// 全部取值，供字符串解析与命令行帮助枚举。
-    pub const ALL: [PolicyKind; 5] = [
+    pub const ALL: [PolicyKind; 6] = [
         PolicyKind::Zero,
         PolicyKind::Act,
         PolicyKind::Smolvla,
         PolicyKind::Pi05,
+        PolicyKind::Vqbet,
         PolicyKind::Cosmos3Edge,
     ];
 
@@ -44,6 +70,7 @@ impl PolicyKind {
             PolicyKind::Act => "act",
             PolicyKind::Smolvla => "smolvla",
             PolicyKind::Pi05 => "pi05",
+            PolicyKind::Vqbet => "vqbet",
             PolicyKind::Cosmos3Edge => "cosmos3_edge",
         }
     }
@@ -69,6 +96,9 @@ impl FromStr for PolicyKind {
 /// 模型预测完整动作块，不拥有协议、动作播放队列或执行片段配置。
 pub trait Policy: Send + Sync {
     fn predict(&self, batch: Batch) -> Result<Batch>;
+
+    /// 清除跨请求状态；默认策略无状态，不需要覆盖。
+    fn reset(&self) {}
 }
 
 #[cfg(test)]

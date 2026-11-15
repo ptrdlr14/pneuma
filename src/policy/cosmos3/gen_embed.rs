@@ -9,7 +9,7 @@
 use burn::module::{Module, Param};
 use burn::nn::{Linear, LinearConfig};
 use burn::tensor::activation::silu;
-use burn::tensor::{Device, Tensor, TensorData};
+use burn::tensor::{Device, Tensor};
 
 use super::config::Cosmos3Config;
 
@@ -219,7 +219,7 @@ impl Masked for Tensor<2> {
             .map(|flag| if *flag { 0.0 } else { 1.0 })
             .collect();
         let device = self.device();
-        self * Tensor::from_data(TensorData::new(keep, [rows, 1]), &device)
+        self * crate::policy::float_tensor(keep, [rows, 1], &device)
     }
 }
 
@@ -238,7 +238,7 @@ fn sinusoidal(timesteps: &[f32], dim: usize, scale: f64, device: &Device) -> Ten
             values.push((scaled * frequency).sin());
         }
     }
-    Tensor::from_data(TensorData::new(values, [timesteps.len(), dim]), device)
+    crate::policy::float_tensor(values, [timesteps.len(), dim], device)
 }
 
 /// `[B,C,T,H,W]` → `[B,T,h*w,p*p*C]`；高宽不足整 patch 时在右下补零。
@@ -299,7 +299,7 @@ fn pad5(x: Tensor<5>, dim: usize, before: usize, after: usize) -> Tensor<5> {
 #[cfg(test)]
 mod reference {
     use super::*;
-    use burn::tensor::DType;
+    use burn::tensor::{DType, TensorData};
     use burn_store::{
         FloatCastAdapter, ModuleAdapter, ModuleSnapshot, PyTorchToBurnAdapter, SafetensorsStore,
     };

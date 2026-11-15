@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use burn::tensor::Device;
 use clap::{Args, ValueEnum};
 
-use crate::config::{ServerConfig, parse_device};
+use crate::config::{ModelDType, ServerConfig, parse_device, parse_dtype};
 use crate::policy::PolicyKind;
 
 /// 完整部署由 TOML 提供，命令行只调整本次启动需要的选项。
@@ -28,9 +28,12 @@ struct ModelArgs {
     /// 本地 checkpoint 目录
     #[arg(long)]
     checkpoint: Option<PathBuf>,
-    /// 推理设备：auto|flex|metal|cuda|cuda:N（N 为 GPU 序号，同 PyTorch 写法）
+    /// 推理设备：auto|flex|metal|cuda|cuda:N（metal/cuda 须构建时启用对应 feature）
     #[arg(long, value_parser = parse_device)]
     device: Option<Device>,
+    /// 推理精度：f32|bf16；bf16 需要后端支持
+    #[arg(long, value_parser = parse_dtype)]
+    dtype: Option<ModelDType>,
     /// 策略类型
     #[arg(long, value_enum)]
     policy: Option<PolicyKind>,
@@ -87,6 +90,9 @@ impl ServeArgs {
         }
         if let Some(device) = self.model.device {
             config.model.device = device;
+        }
+        if let Some(dtype) = self.model.dtype {
+            config.model.dtype = dtype;
         }
         if let Some(policy) = self.model.policy {
             config.model.policy = policy;

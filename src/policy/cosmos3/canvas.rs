@@ -305,8 +305,9 @@ pub(crate) fn compose(views: &[&Tensor<3>]) -> anyhow::Result<Tensor<3>> {
                 ));
             }
             let values: Vec<f32> = out.into_iter().map(|value| value as f32).collect();
-            Tensor::<3>::from_data(
-                burn::tensor::TensorData::new(values, [channels, half_height, *target_width]),
+            crate::policy::float_tensor(
+                values,
+                [channels, half_height, *target_width],
                 &view.device(),
             )
         })
@@ -383,10 +384,7 @@ pub(crate) fn fit(
     }
     let values: Vec<f32> = out.into_iter().map(|value| value as f32).collect();
     Ok((
-        Tensor::<3>::from_data(
-            burn::tensor::TensorData::new(values, [channels, canvas.1, canvas.0]),
-            &frames.device(),
-        ),
+        crate::policy::float_tensor(values, [channels, canvas.1, canvas.0], &frames.device()),
         content,
     ))
 }

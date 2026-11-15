@@ -34,8 +34,5 @@ pub fn sinusoidal_2d(device: &Device, height: usize, width: usize, dimension: us
             }
         }
     }
-    Tensor::<2, _>::from_data(
-        burn::tensor::TensorData::new(values, [height * width, 2 * dimension]),
-        device,
-    )
+    crate::policy::float_tensor(values, [height * width, 2 * dimension], device)
 }

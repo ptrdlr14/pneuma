@@ -92,9 +92,12 @@ def make_fixture(checkpoint, vlm_path, output, load_file):
         else:
             target.symlink_to(source.resolve())
         links[source.name] = str(source.resolve())
+    reasons = ["参照固定为 CPU、本地 VLM/tokenizer 路径，并关闭重复 VLM 加载"]
+    if conflict["config_state_shape"] != conflict["stats_state_shape"]:
+        reasons.insert(0, "原始 state 配置与归一化统计量形状冲突")
     return fixture, {
         "original_checkpoint_directly_supported": False,
-        "reason": "原始 state6 配置与 state8 统计量冲突，且含非空 rename_map 与未解析的 VLM/tokenizer 名称。",
+        "reason": "；".join(reasons) + "。",
         "state_conflict": conflict,
         "source_json_sha256": hashes,
         "modifications": changes,
@@ -210,8 +213,8 @@ def main():
     dump("raw_state", raw_state, "原始 state8")
     batch = {"observation.state": raw_state.clone(), "task": manifest["task"]}
     camera_keys = list(config.image_features)
-    if len(camera_keys) != 3:
-        raise ValueError(f"本参照需要三相机，实际 {camera_keys}")
+    if not camera_keys:
+        raise ValueError("checkpoint 没有图像特征")
     manifest["camera_keys"] = camera_keys
     yy, xx = np.indices((256, 256), dtype=np.int32)
     for index, key in enumerate(camera_keys):

@@ -3,7 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use burn::tensor::{Device, DeviceIndex, DeviceKind};
+use burn::tensor::Device;
+#[cfg(feature = "cuda")]
+use burn::tensor::DeviceIndex;
+#[cfg(feature = "metal")]
+use burn::tensor::DeviceKind;
 use serde::Deserialize;
 
 use crate::contract::FeatureSpec;
@@ -12,8 +16,9 @@ use crate::protocol::{Capabilities, deployment_prefix};
 
 /// 把 CLI / TOML 的设备字符串解析成 Burn 运行时设备。
 ///
-/// `auto` 交给 Burn 按编译期后端顺序选择，并读取 `BURN_DEVICE`；
+/// `auto` 交给 Burn 在已编译后端中按 GPU 优先顺序选择，并读取 `BURN_DEVICE`；
 /// `cuda` 使用后端默认卡，`cuda:N` 指定硬件序号。
+/// GPU 后端须在构建时启用对应 Cargo feature；未编译的后端返回明确错误。
 pub fn parse_device(value: &str) -> Result<Device> {
     let (kind, index) = match value.split_once(':') {
         Some((kind, index)) => {
@@ -41,12 +46,90 @@ pub fn parse_device(value: &str) -> Result<Device> {
         }
         "metal" => {
             ensure!(index.is_none(), "metal does not accept an index: {value:?}");
-            Ok(Device::metal(DeviceKind::default()))
+            metal()
         }
-        "cuda" => Ok(Device::cuda(
-            index.map_or(DeviceIndex::Default, DeviceIndex::Specified),
-        )),
-        other => anyhow::bail!("unknown device {other:?}"),
+        "cuda" => cuda(index),
+        other => anyhow::bail!(
+            "unknown device {other:?}; compiled backends: {}",
+            compiled_backends()
+        ),
+    }
+}
+
+/// 未编译后端的统一错误；提示对应的重建命令。
+#[cfg(any(not(feature = "metal"), not(feature = "cuda")))]
+fn not_compiled(backend: &str) -> anyhow::Error {
+    anyhow::anyhow!("{backend} backend is not compiled; rebuild with --features {backend}")
+}
+
+/// 当前二进制包含的后端，用于未知设备的错误信息。
+fn compiled_backends() -> String {
+    let names: &[&str] = &[
+        "flex",
+        #[cfg(feature = "metal")]
+        "metal",
+        #[cfg(feature = "cuda")]
+        "cuda",
+    ];
+    names.join(", ")
+}
+
+#[cfg(feature = "metal")]
+fn metal() -> Result<Device> {
+    Ok(Device::metal(DeviceKind::default()))
+}
+
+#[cfg(not(feature = "metal"))]
+fn metal() -> Result<Device> {
+    Err(not_compiled("metal"))
+}
+
+#[cfg(feature = "cuda")]
+fn cuda(index: Option<usize>) -> Result<Device> {
+    Ok(Device::cuda(
+        index.map_or(DeviceIndex::Default, DeviceIndex::Specified),
+    ))
+}
+
+#[cfg(not(feature = "cuda"))]
+fn cuda(_index: Option<usize>) -> Result<Device> {
+    Err(not_compiled("cuda"))
+}
+
+/// 推理权重精度。参数、常量与激活共用同一 dtype。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModelDType {
+    #[default]
+    F32,
+    Bf16,
+}
+
+impl ModelDType {
+    /// Burn 的浮点 dtype。
+    pub fn to_burn(self) -> burn::tensor::DType {
+        match self {
+            Self::F32 => burn::tensor::DType::F32,
+            Self::Bf16 => burn::tensor::DType::BF16,
+        }
+    }
+}
+
+impl std::fmt::Display for ModelDType {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::F32 => "f32",
+            Self::Bf16 => "bf16",
+        })
+    }
+}
+
+/// 解析 CLI / TOML 的 dtype 字符串；只接受 `f32` 与 `bf16`。
+pub fn parse_dtype(value: &str) -> Result<ModelDType> {
+    match value {
+        "f32" => Ok(ModelDType::F32),
+        "bf16" => Ok(ModelDType::Bf16),
+        other => anyhow::bail!("unknown dtype {other:?}; expected f32 or bf16"),
     }
 }
 
@@ -66,6 +149,9 @@ pub struct ModelConfig {
     pub repo_or_path: PathBuf,
     #[serde(default, deserialize_with = "deserialize_device")]
     pub device: Device,
+    /// 推理精度；默认 f32。bf16 需要后端支持。
+    #[serde(default)]
+    pub dtype: ModelDType,
 }
 
 #[derive(Debug, Deserialize)]
@@ -178,7 +264,11 @@ impl ServerConfig {
                 execution.prediction_steps.is_some(),
                 "zero requires execution.prediction_steps"
             ),
-            PolicyKind::Act | PolicyKind::Smolvla | PolicyKind::Pi05 | PolicyKind::Cosmos3Edge => {
+            PolicyKind::Act
+            | PolicyKind::Smolvla
+            | PolicyKind::Pi05
+            | PolicyKind::Vqbet
+            | PolicyKind::Cosmos3Edge => {
                 ensure!(
                     !self.model.repo_or_path.as_os_str().is_empty(),
                     "model policy requires model.repo_or_path"
@@ -307,6 +397,7 @@ mod tests {
     use super::*;
     const SO101: &str = include_str!("../examples/so101.toml");
     const ALOHA: &str = include_str!("../examples/aloha_sim.toml");
+    const VQBET: &str = include_str!("../examples/vqbet_pusht.toml");
 
     #[test]
     fn examples_preserve_contract() {
@@ -320,6 +411,9 @@ mod tests {
         config.validate().unwrap();
         assert_eq!(config.action_feature.shape, [14]);
         assert_eq!(config.execution.action_fps, 50.0);
+        let config = ServerConfig::parse(VQBET).unwrap();
+        config.validate().unwrap();
+        assert_eq!(config.action_feature.shape, [2]);
     }
 
     #[test]
@@ -352,13 +446,16 @@ mod tests {
     fn device_parses_pytorch_style_cuda_index() {
         // 与 PyTorch 同一套写法：无后缀由后端自选，`:N` 指定硬件序号。
         assert_eq!(parse_device("flex").unwrap(), Device::flex());
-        assert_eq!(
-            parse_device("cuda").unwrap(),
-            Device::cuda(DeviceIndex::Default)
-        );
-        assert_eq!(parse_device("cuda:7").unwrap(), Device::cuda(7));
-        assert_eq!(parse_device("cuda:0").unwrap(), Device::cuda(0));
         assert!(parse_device("auto").is_ok());
+        #[cfg(feature = "cuda")]
+        {
+            assert_eq!(
+                parse_device("cuda").unwrap(),
+                Device::cuda(DeviceIndex::Default)
+            );
+            assert_eq!(parse_device("cuda:7").unwrap(), Device::cuda(7));
+            assert_eq!(parse_device("cuda:0").unwrap(), Device::cuda(0));
+        }
         // 无效写法要报错，不能被当成 auto 静默通过。
         for bad in [
             "vulkan", "cuda:", "cuda:x", "cuda:-1", "cuda:1:2", "CUDA:7", "flex:0", "auto:0",
@@ -368,6 +465,35 @@ mod tests {
     }
 
     #[test]
+    fn uncompiled_backends_name_the_feature() {
+        #[cfg(not(feature = "cuda"))]
+        assert!(
+            format!("{:#}", parse_device("cuda").unwrap_err()).contains("--features cuda"),
+            "cuda must name its build feature"
+        );
+        #[cfg(not(feature = "metal"))]
+        assert!(
+            format!("{:#}", parse_device("metal").unwrap_err()).contains("--features metal"),
+            "metal must name its build feature"
+        );
+    }
+
+    #[test]
+    fn dtype_parses_and_defaults_to_f32() {
+        assert_eq!(parse_dtype("f32").unwrap(), ModelDType::F32);
+        assert_eq!(parse_dtype("bf16").unwrap(), ModelDType::Bf16);
+        assert!(parse_dtype("fp16").is_err());
+        let default = ServerConfig::parse(SO101).expect("default dtype");
+        assert_eq!(default.model.dtype, ModelDType::F32);
+        let bf16 = ServerConfig::parse(
+            &SO101.replace("device = \"auto\"", "device = \"auto\"\ndtype = \"bf16\""),
+        )
+        .expect("dtype=bf16 must parse");
+        assert_eq!(bf16.model.dtype, ModelDType::Bf16);
+    }
+
+    #[test]
+    #[cfg(feature = "cuda")]
     fn toml_accepts_cuda_index() {
         let config =
             ServerConfig::parse(&SO101.replace("device = \"auto\"", "device = \"cuda:7\""))
@@ -375,8 +501,24 @@ mod tests {
         assert_eq!(config.model.device, Device::cuda(7));
     }
 
+    /// bf16 自检：配置设备默认 dtype 后，tensor 与矩阵乘保持 bf16。
+    /// 运行：`cargo test -- --ignored bf16_device_runs_a_matmul --nocapture`
+    #[test]
+    #[ignore = "修改设备默认 dtype，需单独运行"]
+    fn bf16_device_runs_a_matmul() {
+        use burn::tensor::{DType, Tensor};
+
+        let mut device = Device::flex();
+        device
+            .configure(burn::tensor::DeviceConfig::default().float_dtype(DType::BF16))
+            .expect("configure bf16");
+        assert_eq!(crate::policy::model_dtype(&device), DType::BF16);
+        let product = Tensor::<2>::ones([2, 3], &device).matmul(Tensor::<2>::ones([3, 2], &device));
+        assert_eq!(product.dtype(), DType::BF16);
+    }
+
     /// 后端真机自检：解析 `PNEUMA_DEVICE`（默认 `cuda`），建设备并跑一次矩阵乘。
-    /// 运行：`PNEUMA_DEVICE=cuda:0 cargo test -- --ignored device_backend_runs_a_matmul --nocapture`
+    /// 运行：`PNEUMA_DEVICE=cuda:0 cargo test --features cuda -- --ignored device_backend_runs_a_matmul --nocapture`
     #[test]
     #[ignore = "需要真实设备；用 PNEUMA_DEVICE 指定后端"]
     fn device_backend_runs_a_matmul() {

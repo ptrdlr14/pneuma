@@ -1,5 +1,5 @@
 use anyhow::{Context as _, Result, bail, ensure};
-use burn::tensor::{Tensor, TensorData};
+use burn::tensor::{DType, Tensor, TensorData};
 
 use super::{Batch, Context, Data, Step, data::element_count};
 
@@ -153,7 +153,7 @@ fn cosmos3_canvas(
             Data::Float4(tensor) => tensor,
             // `Rgb` 产出宿主 f32；这里搬到设备再继续。
             Data::Host(host) if host.shape().len() == 4 && host.shape()[1] == 3 => {
-                burn::tensor::Tensor::<4>::from_data(host, &context.device)
+                burn::tensor::Tensor::<4>::from_data(host, (&context.device, DType::F32))
             }
             _ => bail!("cosmos3 canvas camera {key} must be a rank-4 RGB float image"),
         };
@@ -188,7 +188,7 @@ fn cosmos3_canvas(
             let values: Vec<f32> = resized.into_iter().map(|value| value as f32).collect();
             view = burn::tensor::Tensor::<3>::from_data(
                 burn::tensor::TensorData::new(values, [3, view_height, view_width]),
-                &context.device,
+                (&context.device, DType::F32),
             );
         }
         views.push(view);
@@ -203,7 +203,7 @@ fn cosmos3_canvas(
         .collect();
     let quantized = burn::tensor::Tensor::<3>::from_data(
         burn::tensor::TensorData::new(quantized, [3, height, width]),
-        &context.device,
+        (&context.device, DType::F32),
     );
     let target = canvas::canvas_size(height, width).context("unsupported cosmos3 canvas size")?;
     let (fitted, _) = canvas::fit(&quantized, target)?;
@@ -217,7 +217,7 @@ fn cosmos3_canvas(
         output.to_string(),
         Data::Float4(burn::tensor::Tensor::<4>::from_data(
             burn::tensor::TensorData::new(pixels, [1, 3, canvas_h, canvas_w]),
-            &context.device,
+            (&context.device, DType::F32),
         )),
     );
     Ok(())
@@ -251,9 +251,9 @@ fn device(value: Data, context: &Context) -> Result<Data> {
                 "Device requires RGB conversion before upload"
             );
             match data.shape().len() {
-                2 => Data::Float2(Tensor::from_data(data, &context.device)),
-                3 => Data::Float3(Tensor::from_data(data, &context.device)),
-                4 => Data::Float4(Tensor::from_data(data, &context.device)),
+                2 => Data::Float2(Tensor::from_data(data, (&context.device, DType::F32))),
+                3 => Data::Float3(Tensor::from_data(data, (&context.device, DType::F32))),
+                4 => Data::Float4(Tensor::from_data(data, (&context.device, DType::F32))),
                 _ => bail!("Device requires float rank 2, 3 or 4"),
             }
         }
@@ -415,7 +415,10 @@ fn tensor_affine<const D: usize>(
     let broadcast = |values: &[f32]| {
         let mut shape = [1; D];
         shape[axis] = values.len();
-        Tensor::<D>::from_data(TensorData::new(values.to_vec(), shape), &device)
+        Tensor::<D>::from_data(
+            TensorData::new(values.to_vec(), shape),
+            (&device, DType::F32),
+        )
     };
     let offset = broadcast(offset);
     let scale = broadcast(scale);

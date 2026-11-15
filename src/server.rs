@@ -235,6 +235,9 @@ impl Server {
                 crate::policy::PolicyKind::Pi05 => {
                     format!("pneuma-pi05:{}", self.cfg.model.repo_or_path.display())
                 }
+                crate::policy::PolicyKind::Vqbet => {
+                    format!("pneuma-vqbet:{}", self.cfg.model.repo_or_path.display())
+                }
                 crate::policy::PolicyKind::Cosmos3Edge => {
                     format!(
                         "pneuma-cosmos3-edge:{}",
@@ -985,6 +988,9 @@ impl Server {
             }
             "status" | "reset" => {
                 active.generation = request_generation;
+                if operation == "reset" {
+                    self.policy.reset();
+                }
                 request_generation
             }
             "close" => request_generation,
