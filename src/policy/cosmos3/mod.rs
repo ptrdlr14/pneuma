@@ -24,7 +24,6 @@ use anyhow::{Result, ensure};
 use burn::tensor::{Device, Tensor};
 
 use crate::{
-    config as app,
     policy::Policy,
     processor::{Batch, Data},
 };
@@ -53,14 +52,14 @@ pub struct Cosmos3Policy {
 pub struct Cosmos3PolicyConfig {
     #[builder(into)]
     path: PathBuf,
-    device: app::Device,
+    device: Device,
 }
 
 impl Cosmos3PolicyConfig {
     /// 解析 `config.json` 并构建未加载权重的策略。
     pub fn init(&self) -> Result<Cosmos3Policy> {
         let cfg = config::parse(&self.path.join("config.json"))?;
-        let device: Device = self.device.into();
+        let device = self.device.clone();
         let runtime = Cosmos3Runtime::init(&cfg, &device);
         Ok(Cosmos3Policy {
             runtime,
@@ -85,7 +84,7 @@ impl Cosmos3PolicyConfig {
         processing::validate_contract(&cfg, features, action)?;
         let tokenizer_dir = self.path.join("tokenizer");
         let (pre, post) = processing::import_pipelines(&cfg, &tokenizer_dir, features, action)?;
-        let device: Device = self.device.into();
+        let device = self.device.clone();
         let (runtime, unused) = Cosmos3Runtime::import_lerobot(&self.path, &cfg, &device)?;
         let action_dim = action.shape[0] as usize;
         Ok((

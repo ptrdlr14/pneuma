@@ -42,14 +42,14 @@ pub struct Pi05PolicyConfig {
     #[builder(into)]
     path: PathBuf,
     vlm_path: Option<PathBuf>,
-    device: crate::config::Device,
+    device: Device,
 }
 
 impl Pi05PolicyConfig {
     /// 解析 `config.json` 并构建未加载权重的策略。
     pub fn init(&self) -> Result<Pi05Policy> {
         let cfg = config::parse(&self.path.join("config.json"))?;
-        let device: Device = self.device.into();
+        let device = self.device.clone();
         let model = Pi05Net::init(&cfg, &device)?;
         Ok(Pi05Policy {
             model,

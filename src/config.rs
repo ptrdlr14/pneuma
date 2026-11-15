@@ -1,87 +1,61 @@
 //! TOML 部署配置与完整性校验；CLI 在加载后直接覆盖常用启动字段。
 
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 
 use anyhow::{Context, Result, ensure};
+use burn::tensor::{Device, DeviceIndex, DeviceKind};
 use serde::Deserialize;
 
 use crate::contract::FeatureSpec;
 use crate::policy::PolicyKind;
 use crate::protocol::{Capabilities, deployment_prefix};
 
-/// NVIDIA GPU 的硬件序号；`cuda` 无后缀时由后端自选（通常 0 号卡）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CudaIndex(pub Option<usize>);
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Device {
-    #[default]
-    Auto,
-    Flex,
-    Metal,
-    /// NVIDIA GPU；`CudaIndex(None)` 由后端自选。
-    Cuda(CudaIndex),
-}
-
-impl Device {
-    pub const CUDA_DEFAULT: Device = Device::Cuda(CudaIndex(None));
-}
-
-/// 所有策略共用一处映射，避免各模型各自分支。
-impl From<Device> for burn::tensor::Device {
-    fn from(device: Device) -> Self {
-        use burn::tensor::{Device as Burn, DeviceIndex, DeviceKind};
-        // `Auto` 由 Burn 按 CUDA → Metal → ROCm → … 顺序挑选已编译的后端，
-        // 并接受 BURN_DEVICE 覆盖；这里不重复那份顺序。
-        match device {
-            Device::Auto => Burn::default(),
-            Device::Flex => Burn::flex(),
-            Device::Metal => Burn::metal(DeviceKind::default()),
-            Device::Cuda(CudaIndex(index)) => Burn::cuda(match index {
-                Some(index) => DeviceIndex::Specified(index),
-                None => DeviceIndex::Default,
-            }),
+/// 把 CLI / TOML 的设备字符串解析成 Burn 运行时设备。
+///
+/// `auto` 交给 Burn 按编译期后端顺序选择，并读取 `BURN_DEVICE`；
+/// `cuda` 使用后端默认卡，`cuda:N` 指定硬件序号。
+pub fn parse_device(value: &str) -> Result<Device> {
+    let (kind, index) = match value.split_once(':') {
+        Some((kind, index)) => {
+            // `cuda:` 写了冒号却没给序号，多半是笔误；当成 `cuda` 会跑到非预期的卡上。
+            ensure!(!index.is_empty(), "device index is empty in {value:?}");
+            (kind, Some(index))
         }
-    }
-}
-
-/// 与 PyTorch `cuda`、`cuda:7` 同一套写法，不接受其它分隔符或空白。
-impl FromStr for Device {
-    type Err = anyhow::Error;
-
-    fn from_str(value: &str) -> Result<Self> {
-        let (kind, index) = match value.split_once(':') {
-            Some((kind, index)) => {
-                // `cuda:` 写了冒号却没给序号，多半是笔误；当成 `cuda` 会跑到非预期的卡上。
-                ensure!(!index.is_empty(), "device index is empty in {value:?}");
-                (kind, Some(index))
-            }
-            None => (value, None),
-        };
-        let index = index
-            .map(|index| {
-                index
-                    .parse::<usize>()
-                    .with_context(|| format!("invalid device index in {value:?}"))
-            })
-            .transpose()?;
-        Ok(match kind {
-            "auto" => Device::Auto,
-            "flex" => Device::Flex,
-            "metal" => Device::Metal,
-            "cuda" => Device::Cuda(CudaIndex(index)),
-            other => anyhow::bail!("unknown device {other:?}"),
+        None => (value, None),
+    };
+    let index = index
+        .map(|index| {
+            index
+                .parse::<usize>()
+                .with_context(|| format!("invalid device index in {value:?}"))
         })
+        .transpose()?;
+    match kind {
+        "auto" => {
+            ensure!(index.is_none(), "auto does not accept an index: {value:?}");
+            Ok(Device::default())
+        }
+        "flex" => {
+            ensure!(index.is_none(), "flex does not accept an index: {value:?}");
+            Ok(Device::flex())
+        }
+        "metal" => {
+            ensure!(index.is_none(), "metal does not accept an index: {value:?}");
+            Ok(Device::metal(DeviceKind::default()))
+        }
+        "cuda" => Ok(Device::cuda(
+            index.map_or(DeviceIndex::Default, DeviceIndex::Specified),
+        )),
+        other => anyhow::bail!("unknown device {other:?}"),
     }
 }
 
-/// 手写实现以接受 `cuda:7`；`#[serde(rename_all)]` 无法表达带参数的变体。
-impl<'de> Deserialize<'de> for Device {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = String::deserialize(deserializer)?;
-        value.parse().map_err(serde::de::Error::custom)
-    }
+/// 供 TOML 字段使用的反序列化入口；Burn `Device` 本身没有 serde 实现。
+fn deserialize_device<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Device, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    parse_device(&value).map_err(serde::de::Error::custom)
 }
 
 #[derive(Debug, Deserialize)]
@@ -90,7 +64,7 @@ pub struct ModelConfig {
     pub policy: PolicyKind,
     #[serde(default)]
     pub repo_or_path: PathBuf,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_device")]
     pub device: Device,
 }
 
@@ -377,23 +351,19 @@ mod tests {
     #[test]
     fn device_parses_pytorch_style_cuda_index() {
         // 与 PyTorch 同一套写法：无后缀由后端自选，`:N` 指定硬件序号。
-        for (text, expected) in [
-            ("auto", Device::Auto),
-            ("flex", Device::Flex),
-            ("metal", Device::Metal),
-            ("cuda", Device::CUDA_DEFAULT),
-            ("cuda:7", Device::Cuda(CudaIndex(Some(7)))),
-            ("cuda:0", Device::Cuda(CudaIndex(Some(0)))),
-        ] {
-            assert_eq!(
-                text.parse::<Device>()
-                    .unwrap_or_else(|e| panic!("{text}: {e}")),
-                expected
-            );
-        }
+        assert_eq!(parse_device("flex").unwrap(), Device::flex());
+        assert_eq!(
+            parse_device("cuda").unwrap(),
+            Device::cuda(DeviceIndex::Default)
+        );
+        assert_eq!(parse_device("cuda:7").unwrap(), Device::cuda(7));
+        assert_eq!(parse_device("cuda:0").unwrap(), Device::cuda(0));
+        assert!(parse_device("auto").is_ok());
         // 无效写法要报错，不能被当成 auto 静默通过。
-        for bad in ["vulkan", "cuda:", "cuda:x", "cuda:-1", "cuda:1:2", "CUDA:7"] {
-            assert!(bad.parse::<Device>().is_err(), "{bad} must be rejected");
+        for bad in [
+            "vulkan", "cuda:", "cuda:x", "cuda:-1", "cuda:1:2", "CUDA:7", "flex:0", "auto:0",
+        ] {
+            assert!(parse_device(bad).is_err(), "{bad} must be rejected");
         }
     }
 
@@ -402,7 +372,7 @@ mod tests {
         let config =
             ServerConfig::parse(&SO101.replace("device = \"auto\"", "device = \"cuda:7\""))
                 .expect("device=cuda:7 must parse");
-        assert_eq!(config.model.device, Device::Cuda(CudaIndex(Some(7))));
+        assert_eq!(config.model.device, Device::cuda(7));
     }
 
     /// 后端真机自检：解析 `PNEUMA_DEVICE`（默认 `cuda`），建设备并跑一次矩阵乘。
@@ -413,10 +383,7 @@ mod tests {
         use burn::tensor::Tensor;
 
         let text = std::env::var("PNEUMA_DEVICE").unwrap_or_else(|_| "cuda".into());
-        let device = text
-            .parse::<Device>()
-            .unwrap_or_else(|e| panic!("PNEUMA_DEVICE={text}: {e}"))
-            .into();
+        let device = parse_device(&text).unwrap_or_else(|e| panic!("PNEUMA_DEVICE={text}: {e}"));
 
         // 全 1 的 [2,3] 乘全 2 的 [3,2]，每个元素应为 3×2 = 6。
         let a = Tensor::<2>::ones([2, 3], &device);

@@ -89,7 +89,7 @@ ACTION 的 `server_durations.queue` 从回调接收时刻计到 worker 内 predi
 3. **后端**：`model.device=auto|flex|metal` 选择设备；`auto` 使用 `Device::default()`（启用后端 GPU 优先于 CPU，遵循 Burn 的 `BURN_DEVICE` 默认设备机制），显式 `flex`/`metal` 调用对应构造器。编译期同时启 `flex`（纯 Rust CPU，数值可复现）与 `metal`（Apple GPU）。部署构建完成后按 `execution.warmup_calls` 通过完整 runner 做零观测预热：metal 首推理的内核 JIT（秒级）挪进启动期，兼作权重/算子的加载自检。dtype 固定 f32。
 4. **权重**：Serve 用 `SafetensorsStore + PyTorchToBurnAdapter` 直接读取 LeRobot `model.safetensors`，并按模型键名执行重映射。键对不上时按键对照修正，不做名称猜测。当前分支不保存中间 bpk。
 5. **推理形态**：首版只做 plain chunk——观测进、`[chunk_size, action_dim]` 出，配合客户端 `chunk_merge=append`。temporal ensembling、RTC/blending、aligned merge 不在首版，入口处显式拒绝（与骨架既有原则一致）。
-6. **构造约定**：面向部署的 `*PolicyConfig` 用 bon 生成具名 builder，`build()` 只收集选项，`init()` 构建结构并返回可加载权重的策略。ACT、π₀.₅、Cosmos3 的配置同时保存 `crate::config::Device`；SmolVLA 由调用方在 `init`、`import_*` 传入已解析的 Burn `Device`。来自 checkpoint 的配置结构保持 serde 反序列化，内部模型组件沿用 Burn `XxxConfig::init(device)`。裸 `new` 只保留给不持有张量的普通数据结构。
+6. **构造约定**：面向部署的 `*PolicyConfig` 用 bon 生成具名 builder，`build()` 只收集选项，`init()` 构建结构并返回可加载权重的策略。ACT、π₀.₅、Cosmos3 的配置同时保存运行时 `burn::Device`；SmolVLA 由调用方在 `init`、`import_*` 传入 Burn `Device`。来自 checkpoint 的配置结构保持 serde 反序列化，内部模型组件沿用 Burn `XxxConfig::init(device)`。裸 `new` 只保留给不持有张量的普通数据结构。
 
 ## 合约 profile
 

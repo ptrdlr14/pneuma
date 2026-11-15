@@ -114,7 +114,7 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
         }
         PolicyKind::Act => {
             policy::act::validate_contract(&cfg.features, &cfg.action_feature)?;
-            let device: Device = cfg.model.device.into();
+            let device = cfg.model.device.clone();
             let (policy, pre, post, unused) = policy::act::ActPolicyConfig::builder()
                 .path(path)
                 .build()
@@ -131,7 +131,7 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
             })
         }
         PolicyKind::Smolvla => {
-            let device: Device = cfg.model.device.into();
+            let device = cfg.model.device.clone();
             let (policy, pre, post, unused) = policy::smolvla::SmolVlaPolicyConfig::new()
                 .path(path)
                 .build()
@@ -151,7 +151,7 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
         PolicyKind::Pi05 => {
             let (policy, pre, post, unused) = policy::pi05::Pi05PolicyConfig::new()
                 .path(path)
-                .device(cfg.model.device)
+                .device(cfg.model.device.clone())
                 .build()
                 .import_configured(&cfg.features, &cfg.action_feature)?;
             trace_unused(&unused);

@@ -487,8 +487,7 @@ mod reference {
             PathBuf::from(std::env::var("PNEUMA_COSMOS3_VAE").expect("PNEUMA_COSMOS3_VAE"));
         // Flex 的 conv3d 在这组尺寸上会整型溢出，默认改在 CUDA 上比较。
         let name = std::env::var("PNEUMA_DEVICE").unwrap_or_else(|_| "cuda:0".into());
-        let backend: crate::config::Device = name.parse().expect("PNEUMA_DEVICE");
-        let device = backend.into();
+        let device = crate::config::parse_device(&name).expect("PNEUMA_DEVICE");
         let cfg = super::super::config::Cosmos3Config::default();
         let mut vae = WanVae::init(&cfg.vae, &device);
 

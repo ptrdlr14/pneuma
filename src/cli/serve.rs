@@ -1,11 +1,11 @@
 //! serve 子命令的参数组与配置覆盖。
 
 use std::path::PathBuf;
-use std::str::FromStr;
 
+use burn::tensor::Device;
 use clap::{Args, ValueEnum};
 
-use crate::config::{Device, ServerConfig};
+use crate::config::{ServerConfig, parse_device};
 use crate::policy::PolicyKind;
 
 /// 完整部署由 TOML 提供，命令行只调整本次启动需要的选项。
@@ -29,7 +29,7 @@ struct ModelArgs {
     #[arg(long)]
     checkpoint: Option<PathBuf>,
     /// 推理设备：auto|flex|metal|cuda|cuda:N（N 为 GPU 序号，同 PyTorch 写法）
-    #[arg(long, value_parser = Device::from_str)]
+    #[arg(long, value_parser = parse_device)]
     device: Option<Device>,
     /// 策略类型
     #[arg(long, value_enum)]
