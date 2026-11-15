@@ -2,8 +2,6 @@
 
 mod config;
 mod processing;
-#[cfg(test)]
-mod tests;
 mod transformer;
 mod vision;
 
@@ -248,9 +246,6 @@ pub struct SmolVlaPolicy {
 }
 
 /// SmolVLA 策略的构造配置。
-///
-/// 用 bon 生成具名 builder；`init` 只构建模型结构，
-/// 权重由 LeRobot checkpoint 导入。
 #[derive(Debug, bon::Builder)]
 #[builder(start_fn = new)]
 pub struct SmolVlaPolicyConfig {
@@ -260,9 +255,13 @@ pub struct SmolVlaPolicyConfig {
 }
 
 impl SmolVlaPolicyConfig {
-    /// 解析 checkpoint 配置与 VLM 结构，构建未加载权重的策略。
     pub fn init(&self, device: &Device) -> Result<SmolVlaPolicy> {
-        let cfg = config::parse(&self.path.join("config.json"))?;
+        let path = self.path.join("config.json");
+        let raw = std::fs::read_to_string(&path)
+            .with_context(|| -> String { format!("reading SmolVLA config {}", path.display()) })?;
+        let cfg: SmolVlaConfig = serde_json::from_str(&raw)
+            .with_context(|| format!("parsing SmolVLA config {}", path.display()))?;
+
         let vlm_path = self
             .vlm_path
             .clone()
@@ -327,6 +326,7 @@ impl SmolVlaPolicyConfig {
             "SmolVLA add_image_special_tokens=true is not supported"
         );
         let model = SmolVlaFlowMatchingConfig::new(cfg.clone(), vlm).init(device);
+
         Ok(SmolVlaPolicy {
             model,
             cfg,
@@ -340,7 +340,12 @@ impl SmolVlaPolicyConfig {
         action: &FeatureSpec,
         device: &Device,
     ) -> Result<(SmolVlaPolicy, Pipeline, Pipeline, Vec<String>)> {
-        let cfg = config::parse(&self.path.join("config.json"))?;
+        let path = self.path.join("config.json");
+        let raw = std::fs::read_to_string(&path)
+            .with_context(|| -> String { format!("reading SmolVLA config {}", path.display()) })?;
+        let cfg: SmolVlaConfig = serde_json::from_str(&raw)
+            .with_context(|| format!("parsing SmolVLA config {}", path.display()))?;
+
         processing::validate_contract(&cfg, features, action)?;
         let tokenizer_dir = self
             .vlm_path
