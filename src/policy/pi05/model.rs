@@ -168,7 +168,13 @@ impl Pi05Net {
     }
 
     /// 前缀只走语言模型，缓存每层的 K/V 供去噪步骤复用。
-    fn prefill(&self, prefix: Tensor<3>, pads: &[bool], device: &Device) -> Vec<KvCache> {
+    fn prefill(
+        &self,
+        prefix: Tensor<3>,
+        pads: &[bool],
+        dtype: &str,
+        device: &Device,
+    ) -> Vec<KvCache> {
         let positions = prefix_positions(pads);
         let blocked = prefix_mask(pads, device);
         let language = &self.paligemma_with_expert.paligemma.model.language_model;
@@ -177,9 +183,9 @@ impl Pi05Net {
         for layer in &language.layers {
             let normalized = layer.input_layernorm.forward(x.clone());
             let query = heads(layer.self_attn.q(normalized.clone()), layer.self_attn.heads);
-            let query = rope(query, &positions);
+            let query = rope(query, &positions, dtype);
             let (key, value) = layer.self_attn.kv(normalized);
-            let key = rope(heads(key, layer.self_attn.kv_heads), &positions);
+            let key = rope(heads(key, layer.self_attn.kv_heads), &positions, dtype);
             let value = heads(value, layer.self_attn.kv_heads);
             let attended = attend(query, key.clone(), value.clone(), blocked.clone());
             let residual = x + layer.self_attn.out(attended);
@@ -199,11 +205,12 @@ impl Pi05Net {
         cond: Tensor<2>,
         cache: &[KvCache],
         pads: &[bool],
-        offset: usize,
+        dtype: &str,
         device: &Device,
     ) -> Tensor<3> {
         let expert = &self.paligemma_with_expert.gemma_expert.model;
         let steps = x.dims()[1];
+        let offset = pads.iter().filter(|&&valid| valid).count();
         let positions: Vec<usize> = (offset..offset + steps).collect();
         let keys = pads.len() + steps;
         let mut blocked = Vec::with_capacity(steps * keys);
@@ -219,9 +226,9 @@ impl Pi05Net {
         for (layer, cache) in expert.layers.iter().zip(cache) {
             let (normalized, gate) = layer.input_layernorm.forward(hidden.clone(), cond.clone());
             let query = heads(layer.self_attn.q(normalized.clone()), layer.self_attn.heads);
-            let query = rope(query, &positions);
+            let query = rope(query, &positions, dtype);
             let (key, value) = layer.self_attn.kv(normalized);
-            let key = rope(heads(key, layer.self_attn.kv_heads), &positions);
+            let key = rope(heads(key, layer.self_attn.kv_heads), &positions, dtype);
             let value = heads(value, layer.self_attn.kv_heads);
             let key = Tensor::cat(vec![cache.key.clone(), key], 2);
             let value = Tensor::cat(vec![cache.value.clone(), value], 2);
@@ -247,15 +254,14 @@ impl Pi05Net {
         device: &Device,
     ) -> Result<Tensor<3>> {
         let (prefix, pads) = self.embed_prefix(images, tokens, valid, device, &cfg.dtype)?;
-        let cache = self.prefill(prefix, &pads, device);
-        let offset = pads.iter().filter(|&&valid| valid).count();
+        let cache = self.prefill(prefix, &pads, &cfg.dtype, device);
         let mut x = noise;
         let dt = -1.0 / cfg.num_inference_steps as f64;
         for step in 0..cfg.num_inference_steps {
             let time = (1.0 + step as f64 * dt) as f32;
             let cond = self.time_cond(time, cfg, device);
             let suffix = self.action_in_proj.forward(x.clone());
-            let velocity = self.denoise(suffix, cond, &cache, &pads, offset, device);
+            let velocity = self.denoise(suffix, cond, &cache, &pads, &cfg.dtype, device);
             let velocity = self.action_out_proj.forward(velocity);
             x = x + velocity * dt;
         }
@@ -285,15 +291,11 @@ impl Pi05Net {
 
 /// 官方 `embed_scale` 是 `sqrt(hidden)` 按其计算精度保存的缓冲。
 fn embedding_scale(dtype: &str, width: usize) -> Result<f32> {
-    let scale = (width as f32).sqrt();
     match dtype {
-        "float32" => Ok(scale),
-        "bfloat16" => {
-            // 就近舍入到 bfloat16 的 8 位尾数（含隐含位）。
-            let bits = scale.to_bits();
-            let rounding = 0x0000_7fff + ((bits >> 16) & 1);
-            Ok(f32::from_bits(bits.wrapping_add(rounding) & 0xffff_0000))
-        }
+        "float32" | "bfloat16" => Ok(crate::policy::checkpoint_constant(
+            (width as f32).sqrt(),
+            dtype,
+        )),
         other => anyhow::bail!("unsupported pi05 dtype {other}"),
     }
 }
@@ -304,15 +306,22 @@ fn heads(x: Tensor<3>, count: usize) -> Tensor<4> {
         .permute([0, 2, 1, 3])
 }
 
-fn rope(x: Tensor<4>, positions: &[usize]) -> Tensor<4> {
+fn rope(x: Tensor<4>, positions: &[usize], dtype: &str) -> Tensor<4> {
     let [_, _, seq, width] = x.dims();
     let half = width / 2;
+    // 官方先在 f32 中算逆频率，再按 checkpoint 精度取整；相位由 f32 位置乘该频率得到。
+    let frequencies: Vec<f32> = (0..half)
+        .map(|i| {
+            let exponent = 2.0 * i as f32 / width as f32;
+            crate::policy::checkpoint_constant(1.0 / (ROPE_THETA as f32).powf(exponent), dtype)
+        })
+        .collect();
     let values: Vec<f32> = positions
         .iter()
         .flat_map(|&position| {
-            (0..half).map(move |i| {
-                position as f32 / ROPE_THETA.powf(2.0 * i as f64 / width as f64) as f32
-            })
+            frequencies
+                .iter()
+                .map(move |&frequency| position as f32 * frequency)
         })
         .collect();
     let angle = crate::policy::float_tensor(values, [1, 1, seq, half], &x.device());

@@ -152,6 +152,42 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
                 execution,
             })
         }
+        PolicyKind::Tdmpc => {
+            let (policy, pre, post, unused) = policy::tdmpc::TdmpcPolicyConfig::new()
+                .path(path)
+                .device(device.clone())
+                .build()
+                .import_configured(&cfg.features, &cfg.action_feature)?;
+            trace_unused(&unused);
+            let (prediction, execution) = policy.horizon();
+            let device = policy.device();
+            Ok(Loaded {
+                policy: Box::new(policy),
+                pre,
+                post,
+                device,
+                prediction,
+                execution,
+            })
+        }
+        PolicyKind::Pi0 => {
+            let (policy, pre, post, unused) = policy::pi0::Pi0PolicyConfig::new()
+                .path(path)
+                .device(device.clone())
+                .build()
+                .import_configured(&cfg.features, &cfg.action_feature)?;
+            trace_unused(&unused);
+            let (prediction, execution) = policy.horizon();
+            let device = policy.device();
+            Ok(Loaded {
+                policy: Box::new(policy),
+                pre,
+                post,
+                device,
+                prediction,
+                execution,
+            })
+        }
         PolicyKind::Pi05 => {
             let (policy, pre, post, unused) = policy::pi05::Pi05PolicyConfig::new()
                 .path(path)
@@ -207,9 +243,22 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
             })
         }
         PolicyKind::Cosmos3Edge => {
-            anyhow::bail!(
-                "cosmos3_edge serving is not implemented; use act, smolvla, pi05, vqbet or diffusion"
-            )
+            let (policy, pre, post, unused) = policy::cosmos3::Cosmos3PolicyConfig::new()
+                .path(path)
+                .device(device.clone())
+                .build()
+                .import_configured(&cfg.features, &cfg.action_feature)?;
+            trace_unused(&unused);
+            let (prediction, execution) = policy.horizon();
+            let device = policy.device();
+            Ok(Loaded {
+                policy: Box::new(policy),
+                pre,
+                post,
+                device,
+                prediction,
+                execution,
+            })
         }
     }
 }

@@ -25,15 +25,15 @@ cargo run -- serve --config=examples/so101.toml \
   --listen=tcp/127.0.0.1:7555
 ```
 
-`serve` 直接加载本地 LeRobot checkpoint 目录。`act`、`smolvla`、`pi05`、`vqbet`、`diffusion` 已接入；
-`cosmos3_edge` 返回明确错误。原生格式转换与 LeRobot ↔ Pneuma 互操作在
-`native-format-convert` 分支维护。
+`serve` 直接加载本地 LeRobot checkpoint 目录。`act`、`smolvla`、`pi0`、`pi05`、`vqbet`、`diffusion` 与
+`cosmos3_edge` 已接入；`tdmpc` 的模型与处理器已接入，但没有官方权重可验证。
+原生格式转换与 LeRobot ↔ Pneuma 互操作在 `native-format-convert` 分支维护。
 
 ## 配置与命令行
 
 `model`、`execution`、`zenoh` 字段分组及 `features`、`action_feature` 命名与 LeRobot 对齐。
-Pneuma 扩展 `model.policy=zero|act|smolvla|pi05|vqbet|diffusion|cosmos3_edge`；`zero`、`act`、
-`smolvla`、`pi05`、`vqbet`、`diffusion` 可启动，`cosmos3_edge` 会明确报错。
+Pneuma 扩展 `model.policy=zero|act|smolvla|tdmpc|pi0|pi05|vqbet|diffusion|cosmos3_edge`。
+除 `tdmpc` 外均有可加载的 checkpoint；`tdmpc` 需要带 processor JSON 的现代布局。
 `model.repo_or_path` 指向 LeRobot checkpoint 目录。
 `model.dtype=f32|bf16` 选择推理精度，默认 `f32`。`bf16` 把权重与激活的内存减半；
 模型参数、常量与输入共用同一 dtype，pipeline 仍按 f32 运行。
@@ -52,8 +52,13 @@ zero 要求显式声明 `execution.prediction_steps`。`execution.warmup_calls` 
 [aloha_sim.toml](../examples/aloha_sim.toml) 为 14 维 ACT 仿真合约模板，
 [smolvla_libero.toml](../examples/smolvla_libero.toml)、
 [pi05_libero.toml](../examples/pi05_libero.toml) 与
-[vqbet_pusht.toml](../examples/vqbet_pusht.toml) 与
-[diffusion_pusht.toml](../examples/diffusion_pusht.toml) 为对应策略的合约模板。
+[vqbet_pusht.toml](../examples/vqbet_pusht.toml)、
+[diffusion_pusht.toml](../examples/diffusion_pusht.toml)、
+[pi0_libero.toml](../examples/pi0_libero.toml) 与
+[cosmos3_edge.toml](../examples/cosmos3_edge.toml) 为对应策略的合约模板。
+π₀ 的 checkpoint 需在 `vlm/` 子目录放入 PaliGemma 分词器文件。
+Cosmos3 Edge 权重为 bf16，模板设置 `dtype = "bf16"`；CPU 推理较慢，模板把
+`action_deadline_s` 设为 600。
 VQ-BeT 的 `lerobot/vqbet_pusht` 与 Diffusion Policy 的 `lerobot/diffusion_pusht` 是旧布局，
 需先运行 `scripts/migrate_vqbet_checkpoint.py` 或 `scripts/migrate_diffusion_checkpoint.py`
 生成带 processor JSON 的目录。

@@ -2,8 +2,8 @@
 
 [返回 README](../README.md) · [策略全景](policies.md)
 
-本文记录 `lerobot/cosmos3-edge` 的接入评估结论。**状态：未实现**。
-Pneuma 不提供可启动的 `model.policy=cosmos3_edge`；当前只有 `zero` 可运行。
+本文记录 `lerobot/cosmos3-edge` 的接入笔记与数值验证。**状态：已实现**。
+`pneuma serve` 可用 `model.policy=cosmos3_edge` 启动，权重为 9.14 GB BF16。
 
 ## 事实
 
@@ -40,7 +40,7 @@ Pneuma 不提供可启动的 `model.policy=cosmos3_edge`；当前只有 `zero` �
 
 ## 已确认的模块结构（2026-11-03）
 
-配置解析已实现并用真实 `config.json` 验证（`src/policy/cosmos3/config.rs`）。下一步所需的结构：
+配置解析已实现并用真实 `config.json` 验证（`src/policy/cosmos3/config.rs`）。已确认的结构：
 
 **文本塔**（`mot_backbone.model.language_model`）：28 层，hidden 2048，16 头、8 个 KV 头、
 head_dim 128，`relu2`，MLP 只有 `up_proj`/`down_proj`（无 gate），RoPE theta 1e8、
@@ -64,7 +64,7 @@ resnet 与可选 attention。
 CFG 3.0、shift 5.0；`action2llm`/`llm2action` 是 domain-aware 线性层
 （`fc` 与 `bias` 两组权重，按 `domain_id` 选择）。
 
-## 进度（2026-11-03）
+## 进度（2026-11-15）
 
 | 部分 | 状态 | 验证 |
 |---|---|---|
@@ -79,8 +79,8 @@ CFG 3.0、shift 5.0；`action2llm`/`llm2action` 是 domain-aware 线性层
 | 联合位置索引 | 完成 | 理解流与生成流均与官方逐步一致（误差 0） |
 | 整网接线（视觉 + 文本 + 生成流） | 完成 | 与官方主干比较：理解流 max 2.4e-4，生成流 max 5.9e-5 |
 | 序列布局（条件帧与条件动作） | 完成 | 与官方 `build_sequence_plan` 一致 |
-| CFG 3.0 组合与速度清零 | 已实现（待端到端验证） | — |
-| 处理器与协议接入 | 未实现 | — |
+| CFG 3.0 组合与速度清零 | 完成 | 固定噪声下整网动作与官方 `generate` 最大差 2.0e-6 |
+| 处理器与协议接入 | 完成 | `serve` 加载真实权重并完成预热；bf16 CPU 预热约 164 秒 |
 
 视觉对齐覆盖 patch 打包顺序、块优先重排、线性 patch 嵌入、位置嵌入、27 层编码器与
 精确 GELU 的合并层。参照由 `scripts/dump_cosmos3_vision.py` 生成，Rust 侧测试为
@@ -135,8 +135,10 @@ Keys 双三次核（**`a = -0.5`**）加抗锯齿尺度，与 torch 的 `F.inter
 注意：官方注释与常见文档都写 `a = -0.75`，但实测 PyTorch 的抗锯齿路径用的是 `-0.5`。
 这一结论由脉冲法反推权重、再按比例拟合得出，并用 256x512 → 320x160 的随机平面复核。
 
-部署侧尚未接入。配置枚举认识 `type = "cosmos3_edge"`，但 Serve 当前拒绝所有模型策略；
-处理器与合约来源也未实现。
+部署侧已接入：`deployment::load` 调用 `Cosmos3PolicyConfig::import_configured`，
+由部署合约给出相机、state 与动作维度；处理器用 `Step::Cosmos3Canvas`、
+`Step::Cosmos3Caption` 与 `Step::Tokenize` 从合约构建。`examples/cosmos3_edge.toml`
+给出双视角 256×256、7 维 state 与 7 维动作的模板。
 
 `Cosmos3Policy::predict` 串起整条链路：画布经 VAE 编码并归一化 → 构造含噪声的生成流状态 →
 4 步 uniPC（条件与无条件两条提示）→ 裁剪动作块。当前要求批次里已有三样**已准备**的输入：
@@ -150,19 +152,10 @@ Keys 双三次核（**`a = -0.5`**）加抗锯齿尺度，与 torch 的 `F.inter
 `Nemotron3DenseVLMoTModel` 加载真实权重生成，Rust 侧测试为
 `policy::cosmos3::net::reference::network_matches_reference`。
 
-## 结论
+## 限制
 
-这是一个独立的大型移植，工作量与现有 ACT、SmolVLA、π₀.₅ 三者之和相当。
-在没有官方数值参照环境的情况下直接实现，无法验证正确性，因此本轮不做。
-
-## 建议的推进顺序
-
-1. 先把 LeRobot 的 `feat/add_cosmos3_pr` 合入基线，并在具备 Python 3.12 的环境里跑通
-   官方 `Cosmos3EdgePolicy` 的固定输入推理，产出参照张量。
-2. 在 Pneuma 侧先实现 `configuration_cosmos3` 的解析与合约校验，拒绝不支持的
-   `pretrained_path`、PEFT、视频分支。
-3. 按 `mot_backbone` → `time_embedder` → `action2llm/llm2action` 顺序移植，
-   每层与参照逐值比对。
-4. 最后实现 uniPC 采样器与 CFG；VAE 分支单独评估是否需要加载。
-5. 验收判据：与官方 Python 的固定噪声动作块最大绝对误差可解释，且端到端服务能返回
-   `[1,32,动作维度]` 的有限动作块。
+- 只支持 `mode=wam`、`use_state=true`、`sampling_scale` 与 checkpoint 一致的布局。
+- 只实现 VAE 编码路径；不生成预测视频（`save_predicted_video`）。
+- `use_peft=true` 与外部 `pretrained_path` 明确拒绝。
+- 推理需要 checkpoint 内 `tokenizer/` 子目录。权重为 bf16，f32 加载约需 18 GB 内存。
+- 推理期不走官方 `cosmos3_idle_frame_processor` 的空闲帧复用；每帧都完整去噪 4 步。

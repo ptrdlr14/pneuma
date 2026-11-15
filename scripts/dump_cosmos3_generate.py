@@ -67,12 +67,17 @@ def main():
     print("domain_id", config.domain_id)
     policy = Cosmos3Policy(config).eval()
 
-    state = {}
+    # 逐张量拷入现有参数，峰值内存约等于一份 f32 权重；一次性构造 state dict 会翻倍。
+    targets = policy.state_dict()
+    unexpected = []
     with safe_open(str(checkpoint / "model.safetensors"), framework="pt", device="cpu") as handle:
         for key in handle.keys():
-            if key.startswith("model."):
-                state[key] = handle.get_tensor(key).float()
-    missing, unexpected = policy.load_state_dict(state, strict=False)
+            if not key.startswith("model."):
+                continue
+            if key not in targets:
+                unexpected.append(key)
+                continue
+            targets[key].copy_(handle.get_tensor(key))
     if unexpected:
         raise SystemExit(f"unexpected={unexpected[:5]}")
 

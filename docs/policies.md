@@ -43,12 +43,12 @@ flowchart TD
 |---|---|---|---|---|---|---|
 | `act` | ACT / ALOHA，VAE + Transformer 编码器 | RGB + state（可加 `env_state`） | 一次前向出整块 | 无（torchvision ResNet18 可选预训练） | **207 MB** | **已实现** |
 | `smolvla` | SmolVLA，VLM + 动作专家 | 多视角 RGB + state + 语言 | flow matching，Euler | SmolVLM2-500M 资源目录 | **907 MB** | **已实现** |
-| `tdmpc` | TD-MPC，隐空间模型预测控制 | 1 路方形 RGB + state（单步） | MPPI / CEM 规划 | 无 | **22 MB** | 未开始 |
+| `tdmpc` | TD-MPC，隐空间模型预测控制 | 1 路方形 RGB + state（单步） | MPPI / CEM 规划 | 无 | **22 MB** | 模型代码已移植；无 ModelScope 权重 |
 | `vqbet` | VQ-BeT，离散动作码本 | 单视角 RGB + state（5 步观测） | VQ 码本 + GPT 式解码 | 可选 ResNet18 ImageNet | **158 MB** | **已实现** |
 | `diffusion` | Diffusion Policy | 多视角 RGB + state（2 步观测） | DDIM / DDPM 去噪 | 可选 ResNet18 ImageNet | **1.05 GB** | **已实现** |
 | `multi_task_dit` | 多任务 DiT | 2 步观测 + 语言 | DiT 去噪 | CLIP ViT-B/16（598 MB） | **0.88 GB** | 未开始 |
 | `xvla` | XVLA，soft prompt + 动作 hub | 多视角 RGB + state + 语言 | flow matching / 离散 | Florence-2（3.1 GB）+ BART（1.0 GB） | **3.52 GB** | 未开始 |
-| `pi0` | π₀，Gemma + flow matching 专家 | 多视角 RGB + state + 语言 | flow matching | PaliGemma-3B（11.7 GB） | **7.0 / 14.0 GB** | 未开始 |
+| `pi0` | π₀，Gemma + flow matching 专家 | 多视角 RGB + state + 语言 | flow matching | PaliGemma-3B（11.7 GB） | **7.0 / 14.0 GB** | **已实现** |
 | `pi05` | π₀.₅，AdaRMS 时间条件 | 多视角 RGB + state + 语言 | flow matching | PaliGemma-3B（11.7 GB） | **7.5 / 14.5 GB** | **已实现** |
 | `groot` | GR00T N1.7 | 多视角 RGB + state + 语言 | DiT 流匹配 | Cosmos-Reason2-2B（4.9 GB，需 `base_model_path`） | **7.6 GB** | 未开始 |
 | `wall_oss_05` | Wall-OSS-0.5（4B） | 多视角 RGB + state + 语言 | flow matching | Qwen2.5-VL（7.5 GB） | **8.3 GB** | 未开始 |
@@ -65,7 +65,7 @@ flowchart TD
 | `evo1` | EVO-1 | 多视角 RGB + state + 语言 | flow matching | InternVL3 | 无官方 LeRobot 权重 | 未开始 |
 | `fineart_vla` | FineART-VLA（π₀.₅ + 语言头） | 多视角 RGB + state + 语言 | flow matching | PaliGemma-3B | 与 π₀.₅ 同量级 | 未开始 |
 | `gaussian_actor` | 高斯 actor-critic | RGB + state（可选） | 高斯采样 | 可选视觉编码器（如 `lerobot/resnet10`，20 MB） | 无官方权重 | 未开始 |
-| `cosmos3_edge` | Cosmos3 Edge（4.6B），MoT 世界动作模型 | 多视角 RGB 片段 + state + 语言 | 视频与动作联合去噪 | 无（权重在 checkpoint 内） | **9.14 GB** | 模型代码已移植；serve 未接通 |
+| `cosmos3_edge` | Cosmos3 Edge（4.6B），MoT 世界动作模型 | 多视角 RGB 片段 + state + 语言 | 视频与动作联合去噪 | 无（权重在 checkpoint 内） | **9.14 GB** | **已实现** |
 | `cosmos3_nano` | Cosmos3 Nano（16.5B） | 多视角 RGB 片段 + state + 语言 | 视频与动作联合去噪 | 无（权重在 checkpoint 内） | **32.94 GB** | 未开始 |
 | `g05` | G0.5，Qwen3.5-2B 自回归 VLA | 多视角 RGB + state + 语言（含 CoT） | 自回归 ActionCodec / flow | 无（converted checkpoint 内） | **11.4 GB**（+ ActionCodec 0.17 GB） | 未开始 |
 | `lingbot_vla_v2` | LingBot-VLA 2.0，Qwen3-VL-4B + MoE 动作专家 | 多视角 RGB + state + 语言 | flow matching，55 维动作空间 | 无（权重在 checkpoint 内） | **25.5 GB** | 未开始 |
@@ -84,12 +84,12 @@ Pneuma 的能力广播里有 `rtc_horizon` 字段，当前固定为 0。
 |---|---|---|
 | `lerobot/act_aloha_sim_transfer_cube_human` | 206.8 MB | 已实现；`act_aloha_sim_insertion_human` 同为 206.8 MB |
 | `lerobot/smolvla_base` / `lerobot/smolvla_libero` | 906.7 MB | 已实现；两者同大小 |
-| `alexandersoare/tdmpc_pusht_keypoints` | 21.5 MB | 官方 hub 上无 `lerobot/tdmpc*`，此为上野社区权重 |
+| `alexandersoare/tdmpc_pusht_keypoints` | 21.5 MB | 官方 hub 上无 `lerobot/tdmpc*`，此为非官方社区权重 |
 | `lerobot/vqbet_pusht` | 158.2 MB | 旧布局；需用 `scripts/migrate_vqbet_checkpoint.py` 迁移 |
 | `lerobot/diffusion_pusht` | 1050.9 MB | 已实现；旧布局，需用 `scripts/migrate_diffusion_checkpoint.py` 迁移 |
 | `naavox/multitask-dit` | 883.9 MB | 官方 hub 无 `lerobot/multi_task_dit*`，plus CLIP ViT-B/16 598.6 MB |
 | `lerobot/xvla-base` / `lerobot/xvla-libero` | 3519.1 MB | Florence-2 3.1 GB + BART 1.0 GB 另计 |
-| `lerobot/pi0_libero_finetuned_v044` | 7.0 GB | 微调版；`lerobot/pi0_base` 为 14.0 GB |
+| `lerobot/pi0_libero_finetuned_v044` | 7.0 GB | 已实现；`lerobot/pi0_base` 为 14.0 GB |
 | `lerobot/pi05_libero_finetuned_v044` | 7.5 GB | 微调版；`lerobot/pi05_base` 为 14.5 GB |
 | `aractingi/groot-libero-lerobot` | 7.6 GB | 官方 hub 无 `lerobot/groot*`；`nvidia/GR00T-N1.7-3B` 为 6.9 GB（2 分片） |
 | `lerobot/eo1-base` | 7.6 GB | |
@@ -113,28 +113,28 @@ flowchart LR
     t1["1 GB 以下<br/>tdmpc 22 MB<br/>vqbet 158 MB<br/>multi_task_dit 884 MB"]
     t2["1 GB 档<br/>act 207 MB（已实现）<br/>smolvla 907 MB（已实现）<br/>diffusion 1.05 GB（已实现）"]
     t3["3–8 GB<br/>xvla 3.5 · vla_jepa 6.2<br/>pi0 7.0 · lawam 7.2<br/>pi05 7.5 · groot/eo1 7.6<br/>wall_oss_05 8.3"]
-    t4["≥ 9 GB<br/>cosmos3_edge 9.1 · lingbot_va 10.2<br/>dm05 10.3 · g05 11.4 · pi0_fast 11.7<br/>molmoact2 21.8 · flux3 25.4<br/>lingbot_vla_v2 25.5 · fastwam 26.2<br/>cosmos3_nano 32.9"]
+    t4["≥ 9 GB<br/>cosmos3_edge 9.1（已实现） · lingbot_va 10.2<br/>dm05 10.3 · g05 11.4 · pi0_fast 11.7<br/>molmoact2 21.8 · flux3 25.4<br/>lingbot_vla_v2 25.5 · fastwam 26.2<br/>cosmos3_nano 32.9"]
     t1 --> t2 --> t3 --> t4
     t3 -.->|"另需外部 VLM<br/>4.9–11.7 GB"| vlm["PaliGemma / Qwen2.5-VL<br/>Cosmos-Reason2-2B 等"]
 ```
 
-按 checkpoint 权重大小升序执行。已实现的 `act`、`smolvla`、`pi05`、`vqbet`、`diffusion` 不再排期，表中保留行用于对照。
+按 checkpoint 权重大小升序执行。已实现的 `act`、`smolvla`、`pi0`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge` 不再排期，表中保留行用于对照。
 
 | 顺序 | 策略 | 权重 | 前置条件 | Pneuma |
 |---:|---|---:|---|---|
-| 1 | `tdmpc` | 22 MB | 无官方 LeRobot 权重；MPPI 规划循环 | 未开始 |
+| 1 | `tdmpc` | 22 MB | 无官方 LeRobot 权重 | 模型已移植；未数值对齐 |
 | 2 | `vqbet` | 158 MB | 5 步观测 + 码本缓存 | 已实现 |
 | 3 | `multi_task_dit` | 884 MB | + CLIP 599 MB；2 步观测 | 未开始 |
 | 4 | `diffusion` | 1.05 GB | 2 步观测队列 | 已实现 |
 | 5 | `xvla` | 3.52 GB | + Florence-2 3.1 GB + BART 1.0 GB | 未开始 |
 | 6 | `vla_jepa` | 6.2 GB | + Qwen3-VL + V-JEPA2 | 未开始 |
-| 7 | `pi0` | 7.0 GB | + PaliGemma 11.7 GB | 未开始 |
+| 7 | `pi0` | 7.0 GB | v044 checkpoint 自包含；需本地 PaliGemma 分词器 | 已实现 |
 | 8 | `lawam` | 7.2 GB | + Qwen3-VL-2B | 未开始 |
 | 9 | `groot` | 7.6 GB | + Cosmos-Reason2-2B 4.9 GB | 未开始 |
 | 10 | `eo1` | 7.6 GB | + Qwen2.5-VL | 未开始 |
 | 11 | `wall_oss_05` | 8.3 GB | + Qwen2.5-VL 7.5 GB | 未开始 |
 | 12 | `wall_x` | 8.3 GB | + Qwen2.5-VL + FAST tokenizer | 未开始 |
-| 13 | `cosmos3_edge` | 9.14 GB | 无；模型代码已移植 | serve 未接通 |
+| 13 | `cosmos3_edge` | 9.14 GB | 需要 checkpoint 内 tokenizer 与 bf16 内存 | 已实现 |
 | 14 | `lingbot_va` | 10.2 GB | + Wan2.2 | 未开始 |
 | 15 | `dm05` | 10.3 GB | 内置 VLM | 未开始 |
 | 16 | `g05` | 11.44 GB | + ActionCodec 0.17 GB | 未开始 |
@@ -161,12 +161,12 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 
 ## Pneuma 已实现部分
 
-`policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`。
+`policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`tdmpc`、`pi0`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`。
 部署配置的 `policy`、命令行 `--policy` 都用这一个枚举，字符串形式由 `as_str()` 给出。
 其中 `zero` 返回全零动作块，只用于协议与会话冒烟。
 
-`main` 的 `serve` 直接加载 LeRobot checkpoint：`act`、`smolvla`、`pi05`、`vqbet`、`diffusion` 可用，
-`cosmos3_edge` 返回明确错误。每个策略在 `deployment::load` 中选择自己的加载入口，
+`main` 的 `serve` 直接加载 LeRobot checkpoint：`act`、`smolvla`、`pi0`、`pi05`、`vqbet`、`diffusion` 与
+`cosmos3_edge` 可用。每个策略在 `deployment::load` 中选择自己的加载入口，
 共同部分只保留 `PolicyRunner` 组装。
 原生 bpk checkpoint 与 `pneuma convert` 已移到 `native-format-convert` 分支。
 
@@ -192,6 +192,20 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 - 约束：只支持 SmolVLM2-500M 架构（hidden 960 / 15 头 / vocab 49280 / 图像 512 / patch 16 / scale 4）；
   图像必须 resize 到 512×512；`add_image_special_tokens=true` 明确拒绝。
 
+### π₀（`src/policy/pi0/`）
+
+- 结构：复用 PaliGemma 前缀（SigLIP 视觉塔 + Gemma 2B 语言塔）与 Gemma 300M 动作专家；
+  `model.rs` 实现连续 state 投影、动作时间 MLP 与联合注意力。
+- 与 π₀.₅ 的差异：π₀ 不使用 adaRMS，state 不进入提示词，而是与噪声动作一起作为 suffix token；
+  时间步由 `action_time_mlp` 融合。
+- 观测：多视角 RGB、单步 state 与语言任务；空相机按 `-1` 填充且不参与注意力。
+- 推理：10 步 flow-matching Euler，前缀 K/V 缓存，动作块 50 步、内部宽度 32。
+- checkpoint：`lerobot/pi0_libero_finetuned_v044` 带归一化统计；checkpoint 不含分词器，
+  需把 PaliGemma 分词器文件放入 `vlm/` 子目录。
+- 数值：与官方 `sample_actions` 参照比较，10 步动作块最大差 1.9e-6。
+  官方以 bf16 构造模型，`embed_scale` 与 RoPE `inv_freq` 先取整到 bf16 再上采 f32；
+  实现必须复现该取整，否则动作差约 1e-2。
+
 ### π₀.₅（`src/policy/pi05/`）
 
 - 结构：`vision.rs` 为 SigLIP-So400m（27 层、1152 宽、patch 14、224×224）、
@@ -200,7 +214,21 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
   导入时按 safetensors 头部检测；`lm_head` 与 `embed_tokens` 绑定，导入时重映射。
 - 输入：状态按 MEAN_STD 归一化后离散化为 256 桶写入提示词；动作块 50 步、内部宽度 32，
   输出裁剪到 7 维再反归一化。
+- 常量：`embed_scale` 与 RoPE 逆频率按 checkpoint 精度取整，与 π₀ 同规则。
+- 数值：尚无 π₀.₅ 参照数据，未做逐值比较。
 - 约束：只支持 `gemma_2b` + `gemma_300m`；不支持 RTC、相对动作与历史观测记忆。
+
+### TD-MPC（`src/policy/tdmpc/`）
+
+- 结构：`nets.rs` 为观测编码器与隐空间世界模型（dynamics / reward / π / Q 集成 / V），
+  `planner.rs` 为 MPPI/CEM 规划，`processing.rs` 导入 processor JSON。
+- 观测：1 路方形 RGB 加 state；图像与 state 各自编码后取均值作为隐变量。
+- 规划：策略采样 + 高斯采样、精英加权、CEM 迭代、上一轮均值热启动；
+  动作裁剪到 `[-1, 1]`，会话 reset 清空规划状态。
+- 约束：`use_mpc=true`、动作 `MIN_MAX` 归一化、图像 `IDENTITY` 归一化；
+  训练用的随机平移增强不参与推理。
+- 状态：模型与处理器已接入，但没有官方 LeRobot 权重，未做数值对齐；
+  `lerobot/tdmpc_pusht` 在 ModelScope 上不存在。
 
 ### VQ-BeT（`src/policy/vqbet/`）
 
@@ -241,8 +269,10 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 - 权重：`Cosmos3Runtime::import_lerobot` 读 checkpoint 的 `model.safetensors`；
   主干在 `model.network.mot_backbone.model.` 下，VAE 在 `model.network.vae.` 下，
   按固定前缀重映射。
-- 状态：模型代码已移植，`deployment::load` 仍返回「cosmos3_edge serving is not implemented」。
-  serve 未接通，未做官方数值对齐。
+- 部署：`deployment::load` 调用 `Cosmos3PolicyConfig::import_configured`；输入管线为
+  `Step::Cosmos3Canvas` → `Step::Cosmos3Caption` → `Step::Tokenize` → `Step::Device`，
+  tokenizer 取自 checkpoint 的 `tokenizer/` 子目录。`examples/cosmos3_edge.toml` 给出模板。
+- 数值：分段与官方参照比较，整网生成动作的最大误差为 2e-6 量级。
 
 ### 共享基础设施
 
@@ -274,8 +304,8 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 按这个顺序筛选后，实现顺序按 checkpoint 权重大小升序执行，见上节。
 自包含且权重最小的三个是 `tdmpc`（22 MB）、`vqbet`（158 MB）、`diffusion`（1.05 GB）。
 三者都有观测队列或规划状态：`diffusion` 是 2 步队列，`vqbet` 是 5 步加码本选择，
-`tdmpc` 的 MPPI 是循环采样。`vqbet` 与 `diffusion` 已实现，`tdmpc` 没有官方 LeRobot 权重，
-需先确定参照 checkpoint。
+`tdmpc` 的 MPPI 是循环采样。`vqbet` 与 `diffusion` 已实现；`tdmpc` 的模型代码已移植，
+但没有官方 LeRobot 权重，尚未做数值对齐。
 
 外部 VLM 策略的总成本由外部权重决定，且要先完成外部权重的本地化与 Burn 实现。
 这是独立的一类工作，不随 checkpoint 大小线性增加。

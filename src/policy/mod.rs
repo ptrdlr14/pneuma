@@ -3,8 +3,10 @@
 pub mod act;
 pub mod cosmos3;
 pub mod diffusion;
+pub mod pi0;
 pub mod pi05;
 pub mod smolvla;
+pub mod tdmpc;
 pub mod vqbet;
 pub mod zero;
 
@@ -39,6 +41,20 @@ pub fn to_model_dtype<const D: usize>(tensor: Tensor<D>, device: &Device) -> Ten
     tensor.cast(model_dtype(device))
 }
 
+/// 把模型构造期常量的 f32 值按 checkpoint 精度取整。
+///
+/// 官方 Gemma 的非持久缓冲（嵌入缩放、RoPE 逆频率）在 bf16 模型中先取整到 bf16，
+/// 权重上采到 f32 推理时仍保留该值。未知精度按原值返回。
+pub fn checkpoint_constant(value: f32, dtype: &str) -> f32 {
+    if dtype == "bfloat16" {
+        let bits = value.to_bits();
+        let bias = 0x7fff + ((bits >> 16) & 1);
+        f32::from_bits(bits.wrapping_add(bias) & 0xffff_0000)
+    } else {
+        value
+    }
+}
+
 /// 策略类型：部署配置的 `policy` 与 checkpoint 清单的 `policy_kind` 共用。
 ///
 /// 字符串形式同时是 LeRobot checkpoint 的 `type` 取值，因此只在一处定义。
@@ -48,6 +64,8 @@ pub enum PolicyKind {
     Zero,
     Act,
     Smolvla,
+    Tdmpc,
+    Pi0,
     Pi05,
     Vqbet,
     Diffusion,
@@ -56,10 +74,12 @@ pub enum PolicyKind {
 
 impl PolicyKind {
     /// 全部取值，供字符串解析与命令行帮助枚举。
-    pub const ALL: [PolicyKind; 7] = [
+    pub const ALL: [PolicyKind; 9] = [
         PolicyKind::Zero,
         PolicyKind::Act,
         PolicyKind::Smolvla,
+        PolicyKind::Tdmpc,
+        PolicyKind::Pi0,
         PolicyKind::Pi05,
         PolicyKind::Vqbet,
         PolicyKind::Diffusion,
@@ -72,6 +92,8 @@ impl PolicyKind {
             PolicyKind::Zero => "zero",
             PolicyKind::Act => "act",
             PolicyKind::Smolvla => "smolvla",
+            PolicyKind::Tdmpc => "tdmpc",
+            PolicyKind::Pi0 => "pi0",
             PolicyKind::Pi05 => "pi05",
             PolicyKind::Vqbet => "vqbet",
             PolicyKind::Diffusion => "diffusion",

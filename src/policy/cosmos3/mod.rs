@@ -1,9 +1,8 @@
 //! Cosmos3 Edge：世界动作模型。
 //!
 //! 结构为 Nemotron-3-Dense-VL 与动作 DiT 的 MoT 主干，加 Wan2.2 VAE 和 UniPC 采样。
-//! 当前进度：配置解析、SigLIP2 视觉塔、patch merger、MoT 文本主干、Wan2.2 VAE 编码器、
-//! 生成流嵌入、uniPC 采样、联合位置索引、整网接线、运行时循环与推理主体已实现。处理器、
-//! 合约与协议接入尚未实现，服务不注册该策略。
+//! 配置解析、SigLIP2 视觉塔、patch merger、MoT 文本主干、Wan2.2 VAE 编码器、
+//! 生成流嵌入、uniPC 采样、联合位置索引、整网接线、运行时循环、处理器与协议接入均已实现。
 
 pub(crate) mod canvas;
 pub mod config;
@@ -278,6 +277,134 @@ fn pad_state(state: &Tensor<2>, width: usize, device: &Device) -> Tensor<3> {
         values = values.slice([0..1, 0..1, 0..width]);
     }
     values
+}
+
+#[cfg(test)]
+mod reference {
+    use super::*;
+    use crate::contract::FeatureSpec;
+    use burn::tensor::TensorData;
+    use std::path::PathBuf;
+
+    fn read_f32(path: &std::path::Path) -> Vec<f32> {
+        let bytes = std::fs::read(path)
+            .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|value| f32::from_le_bytes(*value))
+            .collect()
+    }
+
+    fn spec(name: &str, shape: Vec<u64>, dtype: &str, kind: &str) -> FeatureSpec {
+        FeatureSpec {
+            name: name.into(),
+            shape,
+            dtype: dtype.into(),
+            kind: kind.into(),
+            ..FeatureSpec::default()
+        }
+    }
+
+    /// 与官方 `Cosmos3Policy.model.generate` 比较固定输入下的动作块。
+    ///
+    /// 需要 `PNEUMA_COSMOS3_CKPT`（权重目录）与 `PNEUMA_COSMOS3_GENERATE`
+    /// （`scripts/dump_cosmos3_generate.py` 的输出目录）。参照用零画布、零状态、
+    /// 零噪声和 `guidance_scale=1`，因此本测试把策略的引导置为 1。
+    #[test]
+    #[ignore = "需要 9.14 GB 权重与官方 generate 参照"]
+    fn generate_matches_official() {
+        let ckpt =
+            PathBuf::from(std::env::var("PNEUMA_COSMOS3_CKPT").expect("PNEUMA_COSMOS3_CKPT"));
+        let reference = PathBuf::from(
+            std::env::var("PNEUMA_COSMOS3_GENERATE").expect("PNEUMA_COSMOS3_GENERATE"),
+        );
+        let device = Device::flex();
+        let features = vec![
+            spec(
+                "observation.images.image",
+                vec![256, 256, 3],
+                "uint8",
+                "rgb",
+            ),
+            spec(
+                "observation.images.image2",
+                vec![256, 256, 3],
+                "uint8",
+                "rgb",
+            ),
+            spec("observation.state", vec![7], "float32", "STATE"),
+        ];
+        let action = spec("action", vec![7], "float32", "ACTION");
+        let (mut policy, _pre, _post, unused) = Cosmos3PolicyConfig::new()
+            .path(&ckpt)
+            .device(device.clone())
+            .build()
+            .import_configured(&features, &action)
+            .expect("loading Cosmos3");
+        println!("unused weight keys: {unused:?}");
+        policy.cfg.guidance_scale = 1.0;
+
+        let mut values = std::collections::BTreeMap::new();
+        values.insert(
+            "observation.images.canvas".to_string(),
+            Data::Float4(Tensor::zeros([1, 3, 256, 256], &device)),
+        );
+        values.insert(
+            "observation.state".to_string(),
+            Data::Float2(Tensor::zeros([1, 7], &device)),
+        );
+        values.insert(
+            "observation.language.tokens".to_string(),
+            Data::Int2(Tensor::<2, burn::tensor::Int>::from_data(
+                TensorData::new(vec![2i64, 5, 6, 7, 8], [1, 5]),
+                &device,
+            )),
+        );
+        let noise = FlowState {
+            video: Tensor::zeros([1, 48, 9, 16, 16], &device),
+            actions: Tensor::zeros([1, 33, 64], &device),
+        };
+        let out = policy
+            .predict_with_noise(
+                Batch {
+                    values,
+                    tasks: Vec::new(),
+                },
+                Some(noise),
+            )
+            .expect("predict");
+        let got: Vec<f32> = match &out.values["action"] {
+            Data::Float3(action) => action.clone().into_data().iter::<f32>().collect(),
+            other => panic!("unexpected action type {:?}", other.shape()),
+        };
+        let want_full = read_f32(&reference.join("actions.bin"));
+        assert_eq!(want_full.len(), 32 * 64, "reference action size");
+        let want: Vec<f32> = want_full
+            .as_chunks::<64>()
+            .0
+            .iter()
+            .flat_map(|row| row[..7].iter().copied())
+            .collect();
+        assert_eq!(got.len(), want.len(), "action length");
+        let max = got
+            .iter()
+            .zip(&want)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        let mean = got
+            .iter()
+            .zip(&want)
+            .map(|(a, b)| (a - b).abs())
+            .sum::<f32>()
+            / got.len() as f32;
+        println!(
+            "actions: max {max:.3e} mean {mean:.3e} over {} values",
+            got.len()
+        );
+        assert!(max <= 2e-4, "actions differ by {max:.3e}");
+    }
 }
 
 #[cfg(test)]
