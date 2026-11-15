@@ -188,6 +188,24 @@ fn load(cfg: &ServerConfig) -> Result<Loaded> {
                 execution,
             })
         }
+        PolicyKind::Pi0Fast => {
+            let (policy, pre, post, unused) = policy::pi0::fast::Pi0FastPolicyConfig::new()
+                .path(path)
+                .device(device.clone())
+                .build()
+                .import_configured(&cfg.features, &cfg.action_feature)?;
+            trace_unused(&unused);
+            let (prediction, execution) = policy.horizon();
+            let device = policy.device();
+            Ok(Loaded {
+                policy: Box::new(policy),
+                pre,
+                post,
+                device,
+                prediction,
+                execution,
+            })
+        }
         PolicyKind::Pi05 => {
             let (policy, pre, post, unused) = policy::pi05::Pi05PolicyConfig::new()
                 .path(path)

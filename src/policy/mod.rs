@@ -66,6 +66,7 @@ pub enum PolicyKind {
     Smolvla,
     Tdmpc,
     Pi0,
+    Pi0Fast,
     Pi05,
     Vqbet,
     Diffusion,
@@ -74,12 +75,13 @@ pub enum PolicyKind {
 
 impl PolicyKind {
     /// 全部取值，供字符串解析与命令行帮助枚举。
-    pub const ALL: [PolicyKind; 9] = [
+    pub const ALL: [PolicyKind; 10] = [
         PolicyKind::Zero,
         PolicyKind::Act,
         PolicyKind::Smolvla,
         PolicyKind::Tdmpc,
         PolicyKind::Pi0,
+        PolicyKind::Pi0Fast,
         PolicyKind::Pi05,
         PolicyKind::Vqbet,
         PolicyKind::Diffusion,
@@ -94,6 +96,7 @@ impl PolicyKind {
             PolicyKind::Smolvla => "smolvla",
             PolicyKind::Tdmpc => "tdmpc",
             PolicyKind::Pi0 => "pi0",
+            PolicyKind::Pi0Fast => "pi0_fast",
             PolicyKind::Pi05 => "pi05",
             PolicyKind::Vqbet => "vqbet",
             PolicyKind::Diffusion => "diffusion",

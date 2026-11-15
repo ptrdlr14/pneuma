@@ -1,6 +1,7 @@
 //! Burn 原生 π₀：PaliGemma 前缀、Gemma 动作专家与 flow-matching Euler 推理。
 
 mod config;
+pub mod fast;
 mod gemma;
 mod model;
 mod processing;
@@ -228,7 +229,7 @@ impl Pi0Policy {
 }
 
 /// 只读 safetensors 头部，判断绑定权重是否存在，不加载张量数据。
-fn tensor_names(path: &Path) -> Result<std::collections::BTreeSet<String>> {
+pub(super) fn tensor_names(path: &Path) -> Result<std::collections::BTreeSet<String>> {
     use std::io::Read;
     let mut file =
         std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;

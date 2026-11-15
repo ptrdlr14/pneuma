@@ -268,6 +268,7 @@ impl ServerConfig {
             | PolicyKind::Smolvla
             | PolicyKind::Tdmpc
             | PolicyKind::Pi0
+            | PolicyKind::Pi0Fast
             | PolicyKind::Pi05
             | PolicyKind::Vqbet
             | PolicyKind::Diffusion

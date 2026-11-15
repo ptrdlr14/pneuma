@@ -54,10 +54,13 @@ pub enum Step {
         width: usize,
     },
     Newline,
-    /// π₀.₅ 风格提示词：`Task: {task}, State: {bins};\nAction: `。
+    /// π₀.₅ / π₀-FAST 风格提示词：`Task: {task}, State: {bins};\n`，
+    /// 再由 `action_prefix` 决定是否追加 `Action: `。
     Prompt {
         state_key: String,
         bins: usize,
+        #[serde(default = "default_true")]
+        action_prefix: bool,
     },
     Tokenize {
         tokenizer: PathBuf,
@@ -251,7 +254,11 @@ impl Step {
                     .context("missing feature dimension")? = Some(*width);
             }
             Self::Newline => {}
-            Self::Prompt { state_key, bins } => {
+            Self::Prompt {
+                state_key,
+                bins,
+                action_prefix: _,
+            } => {
                 ensure!(*bins >= 2, "prompt bin count must be at least 2");
                 ensure!(!device.contains(state_key), "Prompt requires host data");
                 let field = field_mut(schema, state_key)?;

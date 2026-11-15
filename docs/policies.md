@@ -55,7 +55,7 @@ flowchart TD
 | `eo1` | EO-1 | 多视角 RGB + state + 语言 | flow matching | Qwen2.5-VL | **7.6 GB** | 未开始 |
 | `vla_jepa` | VLA-JEPA | 视频 + state + 语言 | DiT 流匹配 | Qwen3-VL + V-JEPA2 | **6.2 GB** | 未开始 |
 | `lawam` | LaWAM，潜世界模型 | 多视角 RGB + state | 潜空间策略 | Qwen3-VL-2B | **7.2 GB** | 未开始 |
-| `pi0_fast` | π₀-FAST，离散动作 token 自回归 | 多视角 RGB + state + 语言 | FAST 自回归解码 | PaliGemma-3B + FAST tokenizer | **11.7 GB** | 未开始 |
+| `pi0_fast` | π₀-FAST，离散动作 token 自回归 | 多视角 RGB + state + 语言 | FAST 自回归解码 | PaliGemma-3B + FAST tokenizer | **11.7 GB** | **已实现** |
 | `lingbot_va` | LingBot-VA，视频-动作世界模型 | 视频 + state + 语言 | 自回归视频+动作 | Wan2.2（VAE/UMT5） | **10.2 GB** | 未开始 |
 | `dm05` | DM0.5 | 多视角 RGB + state + 语言 | flow matching | 内置 VLM（`core/`） | **10.3 GB** | 未开始 |
 | `wall_x` | WALL-OSS | 多视角 RGB + state + 语言 | flow matching / FAST | Qwen2.5-VL + FAST tokenizer | **8.3 GB** | 未开始 |
@@ -95,7 +95,8 @@ Pneuma 的能力广播里有 `rtc_horizon` 字段，当前固定为 0。
 | `lerobot/eo1-base` | 7.6 GB | |
 | `lerobot/VLA-JEPA-LIBERO` | 6.2 GB | |
 | `jialei02/lawam-libero-sft-lerobot` | 7.2 GB | |
-| `lerobot/pi0fast-base` | 11.7 GB | |
+| `lerobot/pi0fast-base` | 11.7 GB | 无归一化统计 |
+| `lerobot/pi0fast-libero` | 7.73 GB | 已实现；带统计；FAST 分词器不在 ModelScope |
 | `lerobot/lingbot_va_base` | 10.2 GB | |
 | `lerobot/dm05_base` / `lerobot/dm05_libero` | 10.3 GB | 二者同大小 |
 | `lerobot/wall-oss-0.5` / `x-square-robot/wall-oss-0.5` | 8.3 GB | |
@@ -138,7 +139,7 @@ flowchart LR
 | 14 | `lingbot_va` | 10.2 GB | + Wan2.2 | 未开始 |
 | 15 | `dm05` | 10.3 GB | 内置 VLM | 未开始 |
 | 16 | `g05` | 11.44 GB | + ActionCodec 0.17 GB | 未开始 |
-| 17 | `pi0_fast` | 11.7 GB | + PaliGemma + FAST tokenizer | 未开始 |
+| 17 | `pi0_fast` | 11.7 GB | PaliGemma 与 FAST tokenizer；libero 7.73 GB 带统计 | **已实现** |
 | 18 | `molmoact2` | 21.8 GB | + MolmoAct2 21.8 GB | 未开始 |
 | 19 | `flux3` | 25.4 GB | 含文本编码器 | 未开始 |
 | 20 | `lingbot_vla_v2` | 25.50 GB | 无 | 未开始 |
@@ -161,12 +162,12 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 
 ## Pneuma 已实现部分
 
-`policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`tdmpc`、`pi0`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`。
+`policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`tdmpc`、`pi0`、`pi0_fast`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`。
 部署配置的 `policy`、命令行 `--policy` 都用这一个枚举，字符串形式由 `as_str()` 给出。
 其中 `zero` 返回全零动作块，只用于协议与会话冒烟。
 
-`main` 的 `serve` 直接加载 LeRobot checkpoint：`act`、`smolvla`、`pi0`、`pi05`、`vqbet`、`diffusion` 与
-`cosmos3_edge` 可用。每个策略在 `deployment::load` 中选择自己的加载入口，
+`main` 的 `serve` 直接加载 LeRobot checkpoint：`act`、`smolvla`、`pi0`、`pi0_fast`、`pi05`、`vqbet`、
+`diffusion` 与 `cosmos3_edge` 可用。每个策略在 `deployment::load` 中选择自己的加载入口，
 共同部分只保留 `PolicyRunner` 组装。
 原生 bpk checkpoint 与 `pneuma convert` 已移到 `native-format-convert` 分支。
 
@@ -217,6 +218,21 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 - 常量：`embed_scale` 与 RoPE 逆频率按 checkpoint 精度取整，与 π₀ 同规则。
 - 数值：尚无 π₀.₅ 参照数据，未做逐值比较。
 - 约束：只支持 `gemma_2b` + `gemma_300m`；不支持 RTC、相对动作与历史观测记忆。
+
+### π₀-FAST（`src/policy/pi0/fast/`）
+
+- 结构：复用 PaliGemma 前缀与 Gemma 2B 语言塔，加 `lm_head`；推理不使用动作专家。
+- 提示词：`Task: {task}, State: {bins};\n`，state 已归一化并离散为 256 桶；
+  分词器最大长度 200，末尾再追加一个 BOS 作为首个动作 token 的查询位置。
+- 推理：贪心自回归解码，前缀 K/V 缓存；生成到 `|` 或 256 步为止。
+- 还原：PaliGemma token → FAST token（`vocab-1-fast_skip-id`）→ BPE 解码 →
+  DCT 系数 → 沿时间轴正交 IDCT；输出 `n_action_steps × action_dim`。
+- 资源：checkpoint 的 `vlm/` 放 PaliGemma 分词器，`fast_tokenizer/` 放 FAST 动作分词器。
+  `lerobot/pi0fast-libero` 的 FAST 分词器只在 HF，需要单独取得。
+- 数值：与官方 `predict_action_chunk` 参照比较，提示词 token 与注意力掩码逐值相同；
+  10 步动作块 70 个值最大差 0，反归一化后最大差 0。
+  官方的 token 映射按 HF `vocab_size`（不含 added tokens，257152）计算；用含 added tokens
+  的 257153 会整体偏移一个 token。
 
 ### TD-MPC（`src/policy/tdmpc/`）
 

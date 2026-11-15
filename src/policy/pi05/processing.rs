@@ -222,6 +222,7 @@ pub(super) fn import_pipelines(
         Step::Prompt {
             state_key: "observation.state".into(),
             bins: 256,
+            action_prefix: true,
         },
         Step::Tokenize {
             tokenizer: tokenizer_dir.to_path_buf(),

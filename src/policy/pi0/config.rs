@@ -18,7 +18,7 @@ pub(super) struct PolicyFeature {
 }
 
 // 不经过 serde_json::Value，避免启用 preserve_order 前相机顺序被排序。
-fn ordered_features<'de, D>(
+pub(super) fn ordered_features<'de, D>(
     deserializer: D,
 ) -> std::result::Result<Vec<(String, PolicyFeature)>, D::Error>
 where

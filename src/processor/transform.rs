@@ -28,7 +28,11 @@ pub(super) fn run(
                 }
             }
         }
-        Step::Prompt { state_key, bins } => prompt(batch, state_key, *bins)?,
+        Step::Prompt {
+            state_key,
+            bins,
+            action_prefix,
+        } => prompt(batch, state_key, *bins, *action_prefix)?,
         Step::Tokenize {
             special_tokens,
             negative,
@@ -100,7 +104,7 @@ pub(super) fn run(
 }
 
 /// 按 openpi `PaligemmaTokenizer` 的 256 桶离散化重写任务文本。
-fn prompt(batch: &mut Batch, state_key: &str, bins: usize) -> Result<()> {
+fn prompt(batch: &mut Batch, state_key: &str, bins: usize, action_prefix: bool) -> Result<()> {
     let state = batch
         .values
         .get(state_key)
@@ -127,7 +131,11 @@ fn prompt(batch: &mut Batch, state_key: &str, bins: usize) -> Result<()> {
             })
             .collect();
         let clean = task.trim().replace(['_', '\n'], " ");
-        *task = format!("Task: {clean}, State: {};\nAction: ", bins_text.join(" "));
+        *task = if action_prefix {
+            format!("Task: {clean}, State: {};\nAction: ", bins_text.join(" "))
+        } else {
+            format!("Task: {clean}, State: {};\n", bins_text.join(" "))
+        };
     }
     Ok(())
 }

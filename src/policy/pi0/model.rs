@@ -26,7 +26,7 @@ pub(super) struct Pi0KvCache {
 
 #[derive(Module, Debug)]
 pub(super) struct Pi0Projector {
-    linear: Linear,
+    pub(super) linear: Linear,
 }
 
 #[derive(Module, Debug)]
@@ -331,13 +331,13 @@ impl Pi0Net {
     }
 }
 
-fn heads(x: Tensor<3>, count: usize) -> Tensor<4> {
+pub(super) fn heads(x: Tensor<3>, count: usize) -> Tensor<4> {
     let [batch, seq, dim] = x.dims();
     x.reshape([batch, seq, count, dim / count])
         .permute([0, 2, 1, 3])
 }
 
-fn rope(x: Tensor<4>, positions: &[usize], dtype: &str) -> Tensor<4> {
+pub(super) fn rope(x: Tensor<4>, positions: &[usize], dtype: &str) -> Tensor<4> {
     let [_, _, seq, width] = x.dims();
     let half = width / 2;
     // 官方先在 f32 中算逆频率，再按 checkpoint 精度取整；相位由 f32 位置乘该频率得到。
@@ -378,7 +378,12 @@ fn repeat_kv(x: Tensor<4>, groups: usize) -> Tensor<4> {
         .reshape([batch, heads * groups, seq, width])
 }
 
-fn attend(q: Tensor<4>, k: Tensor<4>, v: Tensor<4>, blocked: Tensor<4, Bool>) -> Tensor<3> {
+pub(super) fn attend(
+    q: Tensor<4>,
+    k: Tensor<4>,
+    v: Tensor<4>,
+    blocked: Tensor<4, Bool>,
+) -> Tensor<3> {
     let [batch, heads, seq, width] = q.dims();
     let groups = heads / k.dims()[1];
     let scores = q.matmul(repeat_kv(k, groups).swap_dims(2, 3)) / (width as f64).sqrt();
@@ -389,7 +394,7 @@ fn attend(q: Tensor<4>, k: Tensor<4>, v: Tensor<4>, blocked: Tensor<4, Bool>) ->
         .reshape([batch, seq, heads * width])
 }
 
-fn prefix_positions(pads: &[bool]) -> Vec<usize> {
+pub(super) fn prefix_positions(pads: &[bool]) -> Vec<usize> {
     let mut count = 0usize;
     pads.iter()
         .map(|&valid| {
@@ -399,7 +404,7 @@ fn prefix_positions(pads: &[bool]) -> Vec<usize> {
         .collect()
 }
 
-fn prefix_mask(pads: &[bool], device: &Device) -> Tensor<4, Bool> {
+pub(super) fn prefix_mask(pads: &[bool], device: &Device) -> Tensor<4, Bool> {
     let seq = pads.len();
     let blocked: Vec<bool> = (0..seq)
         .flat_map(|query| (0..seq).map(move |key| !pads[query] || !pads[key]))

@@ -238,6 +238,9 @@ impl Server {
                 crate::policy::PolicyKind::Pi0 => {
                     format!("pneuma-pi0:{}", self.cfg.model.repo_or_path.display())
                 }
+                crate::policy::PolicyKind::Pi0Fast => {
+                    format!("pneuma-pi0-fast:{}", self.cfg.model.repo_or_path.display())
+                }
                 crate::policy::PolicyKind::Pi05 => {
                     format!("pneuma-pi05:{}", self.cfg.model.repo_or_path.display())
                 }
