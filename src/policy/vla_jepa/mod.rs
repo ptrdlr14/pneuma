@@ -11,7 +11,9 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, ensure};
 use burn::module::Module;
-use burn::tensor::{Device, Tensor, TensorData};
+#[cfg(test)]
+use burn::tensor::TensorData;
+use burn::tensor::{Device, Tensor};
 use burn_store::{
     FloatCastAdapter, ModuleAdapter, ModuleSnapshot, PyTorchToBurnAdapter, SafetensorsStore,
 };
@@ -272,38 +274,12 @@ impl VlaJepaPolicy {
 
 impl Policy for VlaJepaPolicy {
     fn predict(&self, batch: Batch) -> Result<Batch> {
-        let noise = random_noise(
+        let noise = crate::policy::random_noise(
             [1, self.cfg.chunk_size, self.cfg.action_dim()],
             &self.device,
         );
         self.predict_with_noise(batch, crate::policy::to_model_dtype(noise, &self.device))
     }
-}
-
-fn random_noise<const D: usize>(shape: [usize; D], device: &Device) -> Tensor<D> {
-    let count = shape.iter().product::<usize>();
-    let mut state = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0x9e37_79b9_7f4a_7c15, |time| time.as_nanos() as u64)
-        | 1;
-    let mut uniform = || {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        ((state >> 11) as f64 + 0.5) / (1u64 << 53) as f64
-    };
-    let mut values = Vec::with_capacity(count);
-    while values.len() < count {
-        let first = uniform();
-        let second = uniform();
-        let radius = (-2.0 * first.ln()).sqrt();
-        let angle = std::f64::consts::TAU * second;
-        values.push((radius * angle.cos()) as f32);
-        if values.len() < count {
-            values.push((radius * angle.sin()) as f32);
-        }
-    }
-    Tensor::from_data(TensorData::new(values, shape), device)
 }
 
 #[cfg(test)]

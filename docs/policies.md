@@ -19,10 +19,11 @@ flowchart TD
         cosmos3["cosmos3_edge / cosmos3_nano<br/>Qwen3-VL / Nemotron MoT"]
         g05["g05<br/>Qwen3.5-2B 自回归"]
         lingbot_vla_v2["lingbot_vla_v2<br/>Qwen3-VL-4B + MoE 专家"]
+        xvla["xvla<br/>Florence-2 + BART + soft prompt"]
     end
     subgraph vlm["依赖外部 VLM 权重"]
         pi0["pi0 / pi05 / pi0_fast"]
-        other["eo1 / wall_x / wall_oss_05 / vla_jepa<br/>multi_task_dit / lawam / lingbot_va<br/>molmoact2 / fastwam / flux3 / groot<br/>dm05 / evo1 / fineart_vla / xvla<br/>praxis / gaussian_actor"]
+        other["eo1 / wall_x / wall_oss_05 / vla_jepa<br/>multi_task_dit / lawam / lingbot_va<br/>molmoact2 / fastwam / flux3 / groot<br/>dm05 / evo1 / fineart_vla<br/>praxis / gaussian_actor"]
     end
     rtc["rtc<br/>推理期增强，非独立策略"]
     pi0 --> rtc
@@ -47,7 +48,7 @@ flowchart TD
 | `vqbet` | VQ-BeT，离散动作码本 | 单视角 RGB + state（5 步观测） | VQ 码本 + GPT 式解码 | 可选 ResNet18 ImageNet | **158 MB** | **已实现** |
 | `diffusion` | Diffusion Policy | 多视角 RGB + state（2 步观测） | DDIM / DDPM 去噪 | 可选 ResNet18 ImageNet | **1.05 GB** | **已实现** |
 | `multi_task_dit` | 多任务 DiT | 2 步观测 + 语言 | DiT 去噪 | CLIP ViT-B/16（598 MB） | **0.88 GB** | 未开始 |
-| `xvla` | XVLA，soft prompt + 动作 hub | 多视角 RGB + state + 语言 | flow matching / 离散 | Florence-2（3.1 GB）+ BART（1.0 GB） | **3.52 GB** | 未开始 |
+| `xvla` | X-VLA，Florence-2 + soft prompt 动作 Transformer | 多视角 RGB + state + 语言 | flow matching，10 步 Euler | 无（Florence-2 与 BART 权重在 checkpoint 内） | **3.52 GB** | **已实现** |
 | `pi0` | π₀，Gemma + flow matching 专家 | 多视角 RGB + state + 语言 | flow matching | PaliGemma-3B（11.7 GB） | **7.0 / 14.0 GB** | **已实现** |
 | `pi05` | π₀.₅，AdaRMS 时间条件 | 多视角 RGB + state + 语言 | flow matching | PaliGemma-3B（11.7 GB） | **7.5 / 14.5 GB** | **已实现** |
 | `groot` | GR00T N1.7 | 多视角 RGB + state + 语言 | DiT 流匹配 | Cosmos-Reason2-2B（4.9 GB，需 `base_model_path`） | **7.6 GB** | 未开始 |
@@ -88,7 +89,7 @@ Pneuma 的能力广播里有 `rtc_horizon` 字段，当前固定为 0。
 | `lerobot/vqbet_pusht` | 158.2 MB | 旧布局；需用 `scripts/migrate_vqbet_checkpoint.py` 迁移 |
 | `lerobot/diffusion_pusht` | 1050.9 MB | 已实现；旧布局，需用 `scripts/migrate_diffusion_checkpoint.py` 迁移 |
 | `naavox/multitask-dit` | 883.9 MB | 官方 hub 无 `lerobot/multi_task_dit*`，plus CLIP ViT-B/16 598.6 MB |
-| `lerobot/xvla-base` / `lerobot/xvla-libero` | 3519.1 MB | Florence-2 3.1 GB + BART 1.0 GB 另计 |
+| `lerobot/xvla-base` / `lerobot/xvla-libero` | 3519.1 MB | 已实现；Florence-2 与 BART 权重在单文件内；`libero` 另放 BART 分词器 |
 | `lerobot/pi0_libero_finetuned_v044` | 7.0 GB | 已实现；`lerobot/pi0_base` 为 14.0 GB |
 | `lerobot/pi05_libero_finetuned_v044` | 7.5 GB | 微调版；`lerobot/pi05_base` 为 14.5 GB |
 | `aractingi/groot-libero-lerobot` | 7.6 GB | 官方 hub 无 `lerobot/groot*`；`nvidia/GR00T-N1.7-3B` 为 6.9 GB（2 分片） |
@@ -113,13 +114,13 @@ Pneuma 的能力广播里有 `rtc_horizon` 字段，当前固定为 0。
 flowchart LR
     t1["1 GB 以下<br/>tdmpc 22 MB<br/>vqbet 158 MB<br/>multi_task_dit 884 MB"]
     t2["1 GB 档<br/>act 207 MB（已实现）<br/>smolvla 907 MB（已实现）<br/>diffusion 1.05 GB（已实现）"]
-    t3["3–8 GB<br/>xvla 3.5 · vla_jepa 6.2<br/>pi0 7.0 · lawam 7.2<br/>pi05 7.5 · groot/eo1 7.6<br/>wall_oss_05 8.3"]
+    t3["3–8 GB<br/>xvla 3.5（已实现） · vla_jepa 6.2<br/>pi0 7.0 · lawam 7.2<br/>pi05 7.5 · groot/eo1 7.6<br/>wall_oss_05 8.3"]
     t4["≥ 9 GB<br/>cosmos3_edge 9.1（已实现） · lingbot_va 10.2<br/>dm05 10.3 · g05 11.4 · pi0_fast 11.7<br/>molmoact2 21.8 · flux3 25.4<br/>lingbot_vla_v2 25.5 · fastwam 26.2<br/>cosmos3_nano 32.9"]
     t1 --> t2 --> t3 --> t4
     t3 -.->|"另需外部 VLM<br/>4.9–11.7 GB"| vlm["PaliGemma / Qwen2.5-VL<br/>Cosmos-Reason2-2B 等"]
 ```
 
-按 checkpoint 权重大小升序执行。已实现的 `act`、`smolvla`、`pi0`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`、`vla_jepa` 不再排期，表中保留行用于对照。
+按 checkpoint 权重大小升序执行。已实现的 `act`、`smolvla`、`pi0`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`、`vla_jepa`、`xvla` 不再排期，表中保留行用于对照。
 
 | 顺序 | 策略 | 权重 | 前置条件 | Pneuma |
 |---:|---|---:|---|---|
@@ -127,7 +128,7 @@ flowchart LR
 | 2 | `vqbet` | 158 MB | 5 步观测 + 码本缓存 | 已实现 |
 | 3 | `multi_task_dit` | 884 MB | + CLIP 599 MB；2 步观测 | 未开始 |
 | 4 | `diffusion` | 1.05 GB | 2 步观测队列 | 已实现 |
-| 5 | `xvla` | 3.52 GB | + Florence-2 3.1 GB + BART 1.0 GB | 未开始 |
+| 5 | `xvla` | 3.52 GB | 需要 BART 分词器放入 checkpoint 的 `tokenizer/` | 已实现 |
 | 6 | `vla_jepa` | 6.2 GB | + Qwen3-VL-2B 4.25 GB；V-JEPA2 权重在 checkpoint 内，推理不用 | 已实现 |
 | 7 | `pi0` | 7.0 GB | v044 checkpoint 自包含；需本地 PaliGemma 分词器 | 已实现 |
 | 8 | `lawam` | 7.2 GB | + Qwen3-VL-2B | 未开始 |
@@ -162,12 +163,12 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
 
 ## Pneuma 已实现部分
 
-`policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`tdmpc`、`pi0`、`pi0_fast`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`、`vla_jepa`。
+`policy::PolicyKind` 是策略类型的唯一定义，取值 `zero`、`act`、`smolvla`、`tdmpc`、`pi0`、`pi0_fast`、`pi05`、`vqbet`、`diffusion`、`cosmos3_edge`、`vla_jepa`、`xvla`。
 部署配置的 `policy`、命令行 `--policy` 都用这一个枚举，字符串形式由 `as_str()` 给出。
 其中 `zero` 返回全零动作块，只用于协议与会话冒烟。
 
 `main` 的 `serve` 直接加载 LeRobot checkpoint：`act`、`smolvla`、`pi0`、`pi0_fast`、`pi05`、`vqbet`、
-`diffusion`、`cosmos3_edge` 与 `vla_jepa` 可用。每个策略在 `deployment::load` 中选择自己的加载入口，
+`diffusion`、`cosmos3_edge`、`vla_jepa` 与 `xvla` 可用。每个策略在 `deployment::load` 中选择自己的加载入口，
 共同部分只保留 `PolicyRunner` 组装。
 原生 bpk checkpoint 与 `pneuma convert` 已移到 `native-format-convert` 分支。
 
@@ -252,6 +253,29 @@ VQ 码本缓存。反过来 `diffusion`（1.05 GB）虽不是最小，但无外�
   4.8e-7，last_hidden 1.6e-2，embodied 5.8e-4，动作与反归一化动作 7.5e-7。
   last_hidden 的重尾来自模型自身的 f32 噪声：参照 f32 与 f64 本身相差 1.4e-2。
   RoPE 逆频率必须保持 f32；取整到 bf16 会让动作差升到 6e-4。
+
+### X-VLA（`src/policy/xvla/`）
+
+- 结构：`vision.rs` 为 Florence-2 的 DaViT 视觉塔与多模态投影，`text.rs` 为 BART 编码器，
+  `transformer.rs` 为 24 层 soft-prompt 动作 Transformer，`processing.rs` 导入 processor JSON，
+  `tokenizer.rs` 读取 BART 分词器。
+- 权重：`PyTorchToBurnAdapter` 后重映射 vendored Florence-2 的包装层
+  （`.fn.dw`、`.window_attn.fn`、`.ffn.fn.net`，`norm` → `norm1`/`norm2`）；
+  `image_projection` 保持 `x @ p` 的参数布局；BART 只导入 `encoder`，
+  `decoder`、`final_logits_bias` 与共享嵌入别名留在 `unused`。
+- 图像：256×256 RGB 先除以 255，再按 ImageNet 均值/方差归一化，然后
+  `resize_with_pad` 到 224（双线性、左/上补 0）；视角补齐到 4 路，空相机用零图。
+- 提示：BART 分词器最大长度 50、右侧补齐；domain id 来自 preprocessor 的
+  `xvla_add_domain_id`（LIBERO 为 3）。
+- 推理：10 步 Euler flow，`t` 从 1 到 0.1；每步把 proprio 与当前动作的夹爪维（9、19）清零；
+  输出只对夹爪维做 sigmoid。最后按 `xvla_rotation_6d_to_axis_angle` 转成 LIBERO 7 维动作：
+  `[位置 3, 轴角 3, 二值夹爪 1]`，夹爪 `> 0.5` 取 1，否则取 -1。
+- 约束：只支持 `ee6d` 动作空间与 IDENTITY 归一化；`use_hetero_proj` 必须为 false。
+- 资源：checkpoint 不包含分词器；把 `facebook/bart-large` 的 `tokenizer.json` 等文件
+  放进 `tokenizer/` 子目录。
+- 数值：与官方 `XVLAPolicy` 参照比较（2 路 256×256 固定图、固定噪声）；Florence 图像特征
+  最大差 1.0e-5，BART 编码器输出 2.4e-5，辅助视角 1.0e-5，20 维动作 1.3e-6，
+  LIBERO 7 维动作 2.5e-6。
 
 ### TD-MPC（`src/policy/tdmpc/`）
 

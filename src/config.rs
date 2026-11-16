@@ -273,7 +273,8 @@ impl ServerConfig {
             | PolicyKind::VlaJepa
             | PolicyKind::Vqbet
             | PolicyKind::Diffusion
-            | PolicyKind::Cosmos3Edge => {
+            | PolicyKind::Cosmos3Edge
+            | PolicyKind::Xvla => {
                 ensure!(
                     !self.model.repo_or_path.as_os_str().is_empty(),
                     "model policy requires model.repo_or_path"

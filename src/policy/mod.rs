@@ -9,6 +9,7 @@ pub mod smolvla;
 pub mod tdmpc;
 pub mod vla_jepa;
 pub mod vqbet;
+pub mod xvla;
 pub mod zero;
 
 use std::fmt;
@@ -73,11 +74,12 @@ pub enum PolicyKind {
     Vqbet,
     Diffusion,
     Cosmos3Edge,
+    Xvla,
 }
 
 impl PolicyKind {
     /// 全部取值，供字符串解析与命令行帮助枚举。
-    pub const ALL: [PolicyKind; 11] = [
+    pub const ALL: [PolicyKind; 12] = [
         PolicyKind::Zero,
         PolicyKind::Act,
         PolicyKind::Smolvla,
@@ -89,6 +91,7 @@ impl PolicyKind {
         PolicyKind::Vqbet,
         PolicyKind::Diffusion,
         PolicyKind::Cosmos3Edge,
+        PolicyKind::Xvla,
     ];
 
     /// checkpoint 与配置中使用的固定拼写。
@@ -105,6 +108,7 @@ impl PolicyKind {
             PolicyKind::Vqbet => "vqbet",
             PolicyKind::Diffusion => "diffusion",
             PolicyKind::Cosmos3Edge => "cosmos3_edge",
+            PolicyKind::Xvla => "xvla",
         }
     }
 }
@@ -124,6 +128,35 @@ impl FromStr for PolicyKind {
             .find(|kind| kind.as_str() == value)
             .with_context(|| format!("unknown policy type {value:?}"))
     }
+}
+
+/// 生成标准正态噪声；Box-Muller 变换，种子来自当前时间。
+///
+/// 推理没有固定随机源要求，但必须避免低熵种子。
+pub fn random_noise<const D: usize>(shape: [usize; D], device: &Device) -> Tensor<D> {
+    let count = shape.iter().product::<usize>();
+    let mut state = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0x9e37_79b9_7f4a_7c15, |time| time.as_nanos() as u64)
+        | 1;
+    let mut uniform = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        ((state >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    let mut values = Vec::with_capacity(count);
+    while values.len() < count {
+        let first = uniform();
+        let second = uniform();
+        let radius = (-2.0 * first.ln()).sqrt();
+        let angle = std::f64::consts::TAU * second;
+        values.push((radius * angle.cos()) as f32);
+        if values.len() < count {
+            values.push((radius * angle.sin()) as f32);
+        }
+    }
+    Tensor::from_data(TensorData::new(values, shape), device)
 }
 
 /// 模型预测完整动作块，不拥有协议、动作播放队列或执行片段配置。
